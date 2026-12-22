@@ -1,0 +1,386 @@
+// Draws small scenes and checks the resulting pixels. This needs a graphics
+// card, so it is a separate program that the online Windows build leaves out.
+
+#define DOCTEST_CONFIG_IMPLEMENT
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cmath>
+#include <set>
+#include <tuple>
+#include <vector>
+
+#include "engine/renderer.h"
+#include "raylib.h"
+
+using namespace engine;
+
+namespace {
+
+using Rgb = std::tuple<int, int, int>;
+
+constexpr int kWidth = 320;
+constexpr int kHeight = 240;
+
+struct Stage {
+    World world;
+    Renderer renderer;
+    RenderSettings settings;
+    CameraView camera;
+    RenderStats stats;
+
+    Stage() {
+        settings.lowResolution = false;
+        settings.vertexSnapping = false;
+        settings.textureWarping = false;
+        settings.colorReduction = false;
+        settings.dithering = false;
+        settings.smallTextures = false;
+        settings.lighting = false;
+        settings.fog = false;
+        settings.skyColor = {0, 0, 0};
+    }
+
+    Entity Add(const MeshData& mesh, TextureId texture = TextureId::None, Vec3 position = {}) {
+        const Entity entity = world.CreateEntity("Object");
+        world.Get<engine::Transform>(entity).position = position;
+        world.Add(entity, MeshRenderer{.mesh = renderer.CreateMesh(mesh), .texture = texture});
+        return entity;
+    }
+
+    ImageData Draw(int width = kWidth, int height = kHeight) {
+        stats = renderer.Render(world, camera, settings, width, height);
+        return renderer.ReadOutput();
+    }
+};
+
+// A flat rectangle facing the camera's starting direction.
+MeshData Wall(float width, float height, float z, int cells = 1) {
+    MeshData mesh;
+    AddQuad(mesh, {-width / 2, -height / 2, z}, {width, 0, 0}, {0, height, 0}, cells, cells,
+            {1, 1});
+    return mesh;
+}
+
+Rgb At(const ImageData& image, int x, int y) {
+    const std::uint8_t* p = image.At(x, y);
+    return {p[0], p[1], p[2]};
+}
+
+std::set<Rgb> ColorsIn(const ImageData& image) {
+    std::set<Rgb> colors;
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            colors.insert(At(image, x, y));
+        }
+    }
+    return colors;
+}
+
+ImageData MakeImage(int width, int height, const std::vector<std::array<int, 4>>& pixels) {
+    ImageData image(width, height);
+    for (std::size_t i = 0; i < pixels.size(); ++i) {
+        for (std::size_t c = 0; c < 4; ++c) {
+            image.pixels[i * 4 + c] = static_cast<std::uint8_t>(pixels[i][c]);
+        }
+    }
+    return image;
+}
+
+constexpr Rgb kBlack{0, 0, 0};
+constexpr Rgb kWhite{255, 255, 255};
+
+} // namespace
+
+TEST_CASE("the picture is the right way up and not mirrored") {
+    Stage stage;
+    const TextureId texture = stage.renderer.CreateTexture(
+        MakeImage(2, 2, {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 255, 255}}));
+    stage.Add(Wall(2, 2, -3), texture);
+    const ImageData image = stage.Draw();
+
+    CHECK(At(image, 140, 100) == Rgb{255, 0, 0});
+    CHECK(At(image, 180, 100) == Rgb{0, 255, 0});
+    CHECK(At(image, 140, 140) == Rgb{0, 0, 255});
+    CHECK(At(image, 180, 140) == kWhite);
+    CHECK(At(image, 5, 5) == kBlack);
+}
+
+TEST_CASE("surfaces are not drawn from behind") {
+    Stage stage;
+    stage.Add(Wall(2, 2, -3));
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
+
+    stage.camera = {.position = {0, 0, -6}, .yaw = 180.0f};
+    CHECK(At(stage.Draw(), 160, 120) == kBlack);
+}
+
+TEST_CASE("near objects hide far ones in either order") {
+    Stage stage;
+    const Entity front = stage.Add(Wall(1, 1, -2));
+    const Entity back = stage.Add(Wall(4, 4, -5));
+    stage.world.Get<MeshRenderer>(front).tint = {1, 0, 0};
+    stage.world.Get<MeshRenderer>(back).tint = {0, 1, 0};
+    const ImageData image = stage.Draw();
+    CHECK(At(image, 160, 120) == Rgb{255, 0, 0});
+    CHECK(At(image, 160, 40) == Rgb{0, 255, 0});
+}
+
+TEST_CASE("low resolution decides the size of the picture") {
+    Stage stage;
+    stage.settings.width = 256;
+    stage.settings.height = 192;
+
+    ImageData image = stage.Draw(1000, 750);
+    CHECK(image.width == 1000);
+    CHECK(image.height == 750);
+
+    stage.settings.lowResolution = true;
+    image = stage.Draw(1000, 750);
+    CHECK(image.width == 256);
+    CHECK(image.height == 192);
+}
+
+TEST_CASE("15-bit colour leaves 32 levels") {
+    Stage stage;
+    MeshData wall = Wall(10, 10, -3);
+    for (Vertex& vertex : wall.vertices) {
+        const float level = vertex.position.x > 0 ? 1.0f : 0.0f;
+        vertex.color = {level, level, level};
+    }
+    stage.Add(wall);
+    CHECK(ColorsIn(stage.Draw()).size() > 60);
+
+    stage.settings.colorReduction = true;
+    const auto colors = ColorsIn(stage.Draw());
+    CHECK(colors.size() <= 32);
+    CHECK(colors.size() > 8);
+    for (const auto& [r, g, b] : colors) {
+        const int level = static_cast<int>(std::lround(r * 31.0 / 255.0));
+        CHECK(std::abs(r - static_cast<int>(std::lround(level * 255.0 / 31.0))) <= 1);
+    }
+}
+
+TEST_CASE("dithering mixes the two nearest levels") {
+    Stage stage;
+    const Entity wall = stage.Add(Wall(20, 20, -3));
+    stage.settings.colorReduction = true;
+    const auto drawGray = [&](int value) {
+        const float level = static_cast<float>(value) / 255.0f;
+        stage.world.Get<MeshRenderer>(wall).tint = {level, level, level};
+        return stage.Draw();
+    };
+
+    // 132 is exactly level 16 of 31, and 136 is halfway to level 17.
+    CHECK(ColorsIn(drawGray(136)).size() == 1);
+    stage.settings.dithering = true;
+    CHECK(ColorsIn(drawGray(132)).size() == 1);
+    const ImageData image = drawGray(136);
+    CHECK(ColorsIn(image).size() == 2);
+
+    // Halfway means half the pixels each, in every 4 x 4 block.
+    int darker = 0;
+    for (int y = 40; y < 44; ++y) {
+        for (int x = 40; x < 44; ++x) {
+            darker += std::get<0>(At(image, x, y)) < 136 ? 1 : 0;
+        }
+    }
+    CHECK(darker == 8);
+    CHECK(At(image, 10, 10) == At(image, 14, 10));
+    CHECK(At(image, 10, 10) == At(image, 10, 14));
+}
+
+TEST_CASE("vertex snapping puts corners on low-resolution pixels") {
+    // Draw at four times the low resolution. A snapped edge can then only be at
+    // every fourth pixel.
+    Stage stage;
+    stage.Add(Wall(1.013f, 1.013f, -3));
+    const auto leftEdge = [](const ImageData& image) {
+        int x = 0;
+        while (x < image.width && At(image, x, image.height / 2) == kBlack) {
+            ++x;
+        }
+        return x;
+    };
+
+    int unsnappedOnGrid = 0;
+    for (int step = 0; step < 12; ++step) {
+        stage.camera.position.x = static_cast<float>(step) * 0.0031f;
+        stage.settings.vertexSnapping = false;
+        unsnappedOnGrid += leftEdge(stage.Draw(1280, 960)) % 4 == 0 ? 1 : 0;
+        stage.settings.vertexSnapping = true;
+        CHECK(leftEdge(stage.Draw(1280, 960)) % 4 == 0);
+    }
+    CHECK(unsnappedOnGrid < 8);
+}
+
+TEST_CASE("texture warping ignores depth") {
+    // A floor leading away from the camera; its texture is white in the far half
+    // and black in the near half. Halfway along the diagonal on the screen, a
+    // warped texture is halfway too. The correct one is still in the near half,
+    // because distant parts look smaller.
+    Stage stage;
+    stage.settings.skyColor = {1, 0, 0};
+    const TextureId texture =
+        stage.renderer.CreateTexture(MakeImage(1, 2, {{255, 255, 255, 255}, {0, 0, 0, 255}}));
+    MeshData floor;
+    AddQuad(floor, {-1, 0, -2.5f}, {2, 0, 0}, {0, 0, -9.5f}, 1, 1, {1, 1});
+    stage.Add(floor, texture);
+    stage.camera.position = {0, 1, 0};
+
+    const auto toScreen = [&](float x, float depth) {
+        const float zoom = 1.0f / std::tan(30.0f * kDegreesToRadians);
+        return Vec2{(1.0f + x / depth * zoom * kHeight / kWidth) * kWidth / 2.0f,
+                    (1.0f + 1.0f / depth * zoom) * kHeight / 2.0f};
+    };
+    const Vec2 nearCorner = toScreen(-1, 2.5f);
+    const Vec2 farCorner = toScreen(1, 12.0f);
+    const auto along = [&](const ImageData& image, float t) {
+        return At(image, static_cast<int>(std::lerp(nearCorner.x, farCorner.x, t)),
+                  static_cast<int>(std::lerp(nearCorner.y, farCorner.y, t)));
+    };
+
+    ImageData image = stage.Draw();
+    CHECK(along(image, 0.42f) == kBlack);
+    CHECK(along(image, 0.58f) == kBlack);
+
+    stage.settings.textureWarping = true;
+    image = stage.Draw();
+    CHECK(along(image, 0.42f) == kBlack);
+    CHECK(along(image, 0.58f) == kWhite);
+}
+
+TEST_CASE("texture warping does not change surfaces that face the camera") {
+    Stage stage;
+    const TextureId texture =
+        stage.renderer.CreateTexture(MakeImage(2, 1, {{255, 255, 255, 255}, {90, 0, 0, 255}}));
+    stage.Add(Wall(2, 2, -3), texture);
+    const ImageData correct = stage.Draw();
+    stage.settings.textureWarping = true;
+    CHECK(stage.Draw().pixels == correct.pixels);
+}
+
+TEST_CASE("small textures limit the number of colours, and can be adjusted") {
+    Stage stage;
+    ImageData colorful(64, 64);
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            std::uint8_t* pixel = colorful.At(x, y);
+            pixel[0] = static_cast<std::uint8_t>(x * 4);
+            pixel[1] = static_cast<std::uint8_t>(y * 4);
+            pixel[2] = 128;
+            pixel[3] = 255;
+        }
+    }
+    stage.Add(Wall(20, 20, -3), stage.renderer.CreateTexture(colorful));
+    CHECK(ColorsIn(stage.Draw()).size() > 100);
+
+    stage.settings.smallTextures = true;
+    stage.settings.textureColors = 16;
+    CHECK(ColorsIn(stage.Draw()).size() <= 16);
+    stage.settings.textureColors = 4;
+    CHECK(ColorsIn(stage.Draw()).size() <= 4);
+    stage.settings.smallTextures = false;
+    CHECK(ColorsIn(stage.Draw()).size() > 100);
+}
+
+TEST_CASE("see-through texture pixels show what is behind") {
+    Stage stage;
+    const TextureId fence =
+        stage.renderer.CreateTexture(MakeImage(2, 1, {{255, 0, 0, 255}, {255, 0, 0, 0}}));
+    for (const bool small : {false, true}) {
+        CAPTURE(small);
+        stage.settings.smallTextures = small;
+        if (!small) {
+            stage.Add(Wall(2, 2, -3), fence);
+            stage.world.Get<MeshRenderer>(stage.Add(Wall(6, 6, -5))).tint = {0, 0, 1};
+        }
+        const ImageData image = stage.Draw();
+        CHECK(At(image, 140, 120) == Rgb{255, 0, 0});
+        CHECK(At(image, 180, 120) == Rgb{0, 0, 255});
+    }
+}
+
+TEST_CASE("fog fades to the sky colour and skips what is beyond") {
+    Stage stage;
+    stage.settings.skyColor = {0, 0, 1};
+    stage.settings.fogStart = 5.0f;
+    stage.settings.fogEnd = 15.0f;
+    const Entity wall = stage.Add(Wall(60, 60, 0));
+    const auto drawAt = [&](float distance) {
+        stage.world.Get<engine::Transform>(wall).position.z = -distance;
+        return At(stage.Draw(), 160, 120);
+    };
+
+    CHECK(drawAt(10) == kWhite);
+    stage.settings.fog = true;
+    CHECK(drawAt(4) == kWhite);
+    const auto [r, g, b] = drawAt(10);
+    CHECK(std::abs(r - 128) <= 2);
+    CHECK(b == 255);
+    CHECK(drawAt(14.99f) == Rgb{0, 0, 255});
+    CHECK(stage.stats.drawn == 1);
+
+    stage.world.Get<engine::Transform>(wall).scale = {0.01f, 0.01f, 0.01f};
+    CHECK(drawAt(20) == Rgb{0, 0, 255});
+    CHECK(stage.stats.drawn == 0);
+    CHECK(stage.stats.skipped == 1);
+}
+
+TEST_CASE("point lights brighten nearby surfaces that face them") {
+    Stage stage;
+    stage.settings.lighting = true;
+    stage.settings.ambientColor = {0.1f, 0.1f, 0.1f};
+    const Entity wall = stage.Add(Wall(8, 8, -4, 16));
+    const Entity lamp = stage.world.CreateEntity("Lamp");
+    stage.world.Add(lamp, Light{.color = {1, 0, 0}, .intensity = 1.0f, .range = 4.0f});
+    auto& position = stage.world.Get<engine::Transform>(lamp).position;
+
+    position = {0, 0, -3};
+    ImageData image = stage.Draw();
+    const int middle = std::get<0>(At(image, 160, 120));
+    const int side = std::get<0>(At(image, 40, 120));
+    CHECK(middle > 120);
+    CHECK(side < middle / 2);
+    CHECK(std::get<1>(At(image, 160, 120)) == doctest::Approx(26).epsilon(0.05)); // ambient only
+
+    position = {0, 0, -5}; // behind the wall
+    CHECK(std::get<0>(At(stage.Draw(), 160, 120)) == doctest::Approx(26).epsilon(0.05));
+
+    stage.world.Get<MeshRenderer>(wall).lit = false;
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
+}
+
+TEST_CASE("directional lights shine along their own forward direction") {
+    Stage stage;
+    stage.settings.lighting = true;
+    stage.settings.ambientColor = {0, 0, 0};
+    stage.Add(Wall(8, 8, -4));
+    const Entity sun = stage.world.CreateEntity("Sun");
+    stage.world.Add(sun, Light{.type = Light::Type::Directional});
+
+    CHECK(At(stage.Draw(), 160, 120) == kWhite); // shines along -Z, onto the wall
+    stage.world.Get<engine::Transform>(sun).rotation.y = 180.0f;
+    CHECK(At(stage.Draw(), 160, 120) == kBlack);
+}
+
+TEST_CASE("bad meshes are refused") {
+    Stage stage;
+    CHECK(stage.renderer.CreateMesh({}) == MeshId::None);
+    MeshData huge;
+    huge.vertices.resize(65537);
+    huge.indices = {0, 1, 2};
+    CHECK(stage.renderer.CreateMesh(huge) == MeshId::None);
+}
+
+int main(int argc, char** argv) {
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN);
+    InitWindow(320, 240, "render tests");
+    if (!IsWindowReady()) {
+        return 1;
+    }
+    const int result = doctest::Context(argc, argv).run();
+    CloseWindow();
+    return result;
+}

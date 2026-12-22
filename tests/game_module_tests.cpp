@@ -59,7 +59,7 @@ TEST_CASE("reloading runs the new code after the file is replaced") {
     // editor still has it loaded.
     // The folder name is random so that two test runs at once do not collide.
     const fs::path folder = fs::temp_directory_path() /
-                            ("retro-engine-tests-" + std::to_string(std::random_device{}()));
+                            ("epsx-tests-" + std::to_string(std::random_device{}()));
     fs::create_directories(folder);
     const fs::path library = folder / fs::path(TEST_GAME_V1).filename();
     fs::copy_file(TEST_GAME_V1, library, fs::copy_options::overwrite_existing);

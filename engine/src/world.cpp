@@ -11,6 +11,8 @@ World::World() {
     // all storage here keeps it owned by the engine.
     registry_.storage<Name>();
     registry_.storage<Transform>();
+    registry_.storage<MeshRenderer>();
+    registry_.storage<Light>();
 }
 
 World::~World() = default;

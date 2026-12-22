@@ -1,4 +1,8 @@
-add_executable(editor src/main.cpp)
+add_executable(editor
+    src/fly_camera.cpp
+    src/look_panel.cpp
+    src/main.cpp
+    src/test_room.cpp)
 target_link_libraries(editor PRIVATE engine imgui raylib)
 engine_configure_target(editor)
 

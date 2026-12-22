@@ -1,6 +1,8 @@
-// Milestone 0 editor: a window with dockable panels that runs a game library.
-// The real editor panels arrive in milestone 3.
+// Milestone 1 editor: shows a test room in the PS1 style and runs a game
+// library. The real editor panels arrive in milestone 3.
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -8,7 +10,12 @@
 #include <string_view>
 
 #include "engine/game_module.h"
+#include "engine/renderer.h"
 #include "engine/world.h"
+
+#include "fly_camera.h"
+#include "look_panel.h"
+#include "test_room.h"
 
 #include "imgui.h"
 #include "imgui_internal.h" // DockBuilder, used for the default panel layout
@@ -20,21 +27,25 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kGameWidth = 320;
-constexpr int kGameHeight = 240;
-
 struct Options {
     fs::path gameLibrary;
     // For automatic checks: quit after this many frames, optionally saving a
     // picture of the last one.
     int frameLimit = 0;
     std::string screenshot;
+    bool effects = true;
+    engine::CameraView camera = TestRoomCamera();
 };
 
 struct Editor {
     engine::World world;
     // Declared after the world, so it is destroyed first.
     engine::GameModule module;
+    engine::Renderer renderer;
+    engine::RenderSettings look;
+    engine::RenderStats stats;
+    FlyCamera camera{TestRoomCamera()};
+    bool sceneHovered = false;
     engine::Entity selected = engine::kNoEntity;
     fs::path gameLibrary;
     std::string gameError;
@@ -52,19 +63,21 @@ bool ParseOptions(int argc, char** argv, Options& options) {
             options.frameLimit = std::atoi(value);
         } else if (value && name == "--screenshot") {
             options.screenshot = value;
+        } else if (value && name == "--effects") {
+            options.effects = std::string_view(value) != "off";
+        } else if (value && name == "--camera" &&
+                   std::sscanf(value, "%f,%f,%f,%f,%f", &options.camera.position.x,
+                               &options.camera.position.y, &options.camera.position.z,
+                               &options.camera.yaw, &options.camera.pitch) == 5) {
+            // sscanf has already stored the numbers.
         } else {
             std::fprintf(stderr, "Usage: editor [--game <library>] [--frames <count>] "
-                                 "[--screenshot <file.png>]\n");
+                                 "[--screenshot <file.png>] [--effects on|off] "
+                                 "[--camera x,y,z,yaw,pitch]\n");
             return false;
         }
     }
     return true;
-}
-
-void CreateTestScene(Editor& editor) {
-    editor.selected = editor.world.CreateEntity("Cube");
-    const engine::Entity satellite = editor.world.CreateEntity("Satellite");
-    editor.world.Get<engine::Transform>(satellite).scale = {0.5f, 0.5f, 0.5f};
 }
 
 void LoadGame(Editor& editor) {
@@ -75,39 +88,12 @@ void LoadGame(Editor& editor) {
     }
 }
 
-void DrawWorld(Editor& editor, const RenderTexture2D& target) {
-    const Camera3D camera = {
-        .position = {3.2f, 2.6f, 3.2f},
-        .target = {0.0f, 0.0f, 0.0f},
-        .up = {0.0f, 1.0f, 0.0f},
-        .fovy = 55.0f,
-        .projection = CAMERA_PERSPECTIVE,
-    };
-
-    BeginTextureMode(target);
-    ClearBackground({24, 22, 34, 255});
-    BeginMode3D(camera);
-    DrawGrid(10, 1.0f);
-    for (auto [entity, transform] : editor.world.View<engine::Transform>().each()) {
-        const auto& [position, rotation, scale] = transform;
-        rlPushMatrix();
-        rlTranslatef(position.x, position.y, position.z);
-        rlRotatef(rotation.y, 0.0f, 1.0f, 0.0f);
-        rlRotatef(rotation.x, 1.0f, 0.0f, 0.0f);
-        rlRotatef(rotation.z, 0.0f, 0.0f, 1.0f);
-        rlScalef(scale.x, scale.y, scale.z);
-        DrawCube({0.0f, 0.0f, 0.0f}, 1.0f, 1.0f, 1.0f, {168, 72, 56, 255});
-        DrawCubeWires({0.0f, 0.0f, 0.0f}, 1.0f, 1.0f, 1.0f, {240, 200, 150, 255});
-        rlPopMatrix();
-    }
-    EndMode3D();
-    EndTextureMode();
-}
-
 // Places the panels the first time. After that, ImGui remembers the user's own
 // layout in a file.
 void DrawDockSpace() {
-    const ImGuiID dockSpace = ImGui::GetID("MainDockSpace");
+    // Change this name when the default layout changes. Otherwise ImGui keeps
+    // using the layout it saved earlier, and new panels float around loose.
+    const ImGuiID dockSpace = ImGui::GetID("MainDockSpace2");
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     if (!ImGui::DockBuilderGetNode(dockSpace)) {
         ImGui::DockBuilderAddNode(dockSpace, ImGuiDockNodeFlags_DockSpace);
@@ -115,12 +101,15 @@ void DrawDockSpace() {
         ImGuiID center = dockSpace;
         const ImGuiID left =
             ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
-        const ImGuiID right =
-            ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.28f, nullptr, &center);
+        ImGuiID right =
+            ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.3f, nullptr, &center);
+        const ImGuiID rightBottom =
+            ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.68f, nullptr, &right);
         const ImGuiID bottom =
-            ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.22f, nullptr, &center);
+            ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.18f, nullptr, &center);
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("PS1 look", rightBottom);
         ImGui::DockBuilderDockWindow("Game code", bottom);
         ImGui::DockBuilderDockWindow("Scene", center);
         ImGui::DockBuilderFinish(dockSpace);
@@ -149,6 +138,15 @@ void DrawInspectorPanel(Editor& editor) {
         ImGui::DragFloat3("Position", &transform.position.x, 0.05f);
         ImGui::DragFloat3("Rotation", &transform.rotation.x, 1.0f);
         ImGui::DragFloat3("Scale", &transform.scale.x, 0.05f);
+        if (auto* object = editor.world.TryGet<engine::MeshRenderer>(editor.selected)) {
+            ImGui::ColorEdit3("Tint", &object->tint.x);
+            ImGui::Checkbox("Lit", &object->lit);
+        }
+        if (auto* light = editor.world.TryGet<engine::Light>(editor.selected)) {
+            ImGui::ColorEdit3("Colour", &light->color.x);
+            ImGui::DragFloat("Intensity", &light->intensity, 0.02f, 0.0f, 20.0f);
+            ImGui::DragFloat("Range", &light->range, 0.05f, 0.1f, 100.0f);
+        }
     } else {
         ImGui::TextDisabled("Select an entity in the Hierarchy.");
     }
@@ -175,9 +173,44 @@ void DrawGameCodePanel(Editor& editor) {
     ImGui::End();
 }
 
-void DrawScenePanel(const RenderTexture2D& target) {
+// The largest size with the right shape that fits in the panel.
+ImVec2 FitPicture(const engine::RenderSettings& look, ImVec2 panel, float pixelsPerPoint) {
+    const auto width = static_cast<float>(look.width);
+    const auto height = static_cast<float>(look.height);
+    float scale = std::min(panel.x / width, panel.y / height) * pixelsPerPoint;
+    if (look.lowResolution && scale > 1.0f) {
+        // Whole numbers only, so that all the big pixels are the same size.
+        scale = std::floor(scale);
+    }
+    return {width * scale / pixelsPerPoint, height * scale / pixelsPerPoint};
+}
+
+void DrawScenePanel(Editor& editor) {
     ImGui::Begin("Scene");
-    rlImGuiImageRenderTextureFit(&target, true);
+    const auto& stats = editor.stats;
+    ImGui::Text("%d FPS | %d objects, %d skipped | %d triangles", GetFPS(), stats.drawn,
+                stats.skipped, stats.triangles);
+    ImGui::TextDisabled("Hold the right mouse button: look, W A S D move, Q E down/up, "
+                        "Shift fast, wheel speed");
+
+    // High-resolution screens have several real pixels per layout point.
+    const float pixelsPerPoint = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+    const ImVec2 panel = ImGui::GetContentRegionAvail();
+    const ImVec2 size = FitPicture(editor.look, panel, pixelsPerPoint);
+    if (size.x >= 1.0f && size.y >= 1.0f) {
+        editor.stats = editor.renderer.Render(editor.world, editor.camera.View(), editor.look,
+                                              static_cast<int>(size.x * pixelsPerPoint),
+                                              static_cast<int>(size.y * pixelsPerPoint));
+        const ImVec2 corner = ImGui::GetCursorPos();
+        ImGui::SetCursorPos({corner.x + std::floor((panel.x - size.x) * 0.5f),
+                             corner.y + std::floor((panel.y - size.y) * 0.5f)});
+        // Swapping top and bottom flips the picture the right way up.
+        ImGui::Image(static_cast<ImTextureID>(editor.renderer.OutputTexture()), size, {0, 1},
+                     {1, 0});
+        editor.sceneHovered = ImGui::IsItemHovered();
+    } else {
+        editor.sceneHovered = false;
+    }
     ImGui::End();
 }
 
@@ -190,7 +223,7 @@ int main(int argc, char** argv) {
     }
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
-    InitWindow(1280, 720, "Retro Engine");
+    InitWindow(1400, 860, "EPSX");
     if (!IsWindowReady()) {
         return 1;
     }
@@ -204,13 +237,14 @@ int main(int argc, char** argv) {
     // Automatic checks always use the default layout.
     io.IniFilename = options.frameLimit > 0 ? nullptr : layoutFile.c_str();
 
-    const RenderTexture2D sceneTexture = LoadRenderTexture(kGameWidth, kGameHeight);
-
     int exitCode = 0;
     {
         Editor editor;
         editor.gameLibrary = options.gameLibrary;
-        CreateTestScene(editor);
+        editor.camera.SetView(options.camera);
+        SetAllEffects(editor.look, options.effects);
+        BuildTestRoom(editor.world, editor.renderer);
+        editor.selected = editor.world.Find("Cube");
         LoadGame(editor);
 
         for (int frame = 1; !WindowShouldClose(); ++frame) {
@@ -218,7 +252,7 @@ int main(int argc, char** argv) {
                 editor.module.GetGame()->OnUpdate(editor.world, GetFrameTime());
             }
 
-            DrawWorld(editor, sceneTexture);
+            editor.camera.Update(editor.sceneHovered, GetFrameTime());
 
             BeginDrawing();
             ClearBackground(BLACK);
@@ -227,7 +261,8 @@ int main(int argc, char** argv) {
             DrawHierarchyPanel(editor);
             DrawInspectorPanel(editor);
             DrawGameCodePanel(editor);
-            DrawScenePanel(sceneTexture);
+            DrawLookPanel(editor.look);
+            DrawScenePanel(editor);
             rlImGuiEnd();
 
             const bool lastFrame = options.frameLimit > 0 && frame >= options.frameLimit;
@@ -245,7 +280,6 @@ int main(int argc, char** argv) {
         exitCode = editor.gameError.empty() ? 0 : 1;
     }
 
-    UnloadRenderTexture(sceneTexture);
     rlImGuiShutdown();
     CloseWindow();
     return exitCode;

@@ -67,7 +67,7 @@ fs::path MakeCopyPath(const fs::path& library) {
     fs::path name = library.stem();
     name += suffix;
     name += library.extension();
-    return fs::temp_directory_path() / "retro-engine" / name;
+    return fs::temp_directory_path() / "epsx" / name;
 }
 
 } // namespace

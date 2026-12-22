@@ -1,8 +1,8 @@
-# PSX-style game engine: plan
+# EPSX: plan
 
 Written 22 December 2026.
 
-**Status:** milestone 0 is built and works on the Mac. It still has to be checked on Windows.
+**Status:** milestones 0 and 1 are built and work on the Mac. Both still have to be checked on Windows.
 
 ## Goal
 
@@ -148,6 +148,4 @@ Multiplayer, running on a real PS1, visual scripting, level-drawing tools inside
 
 ## Needed from you
 
-- **GitHub:** an account and an empty private repo.
 - **Windows PC:** Visual Studio Build Tools with the C++ workload, CMake and Git.
-- **A name for the engine**, any time before milestone 5. Avoid "PSX" and "PlayStation" if you might release it, since PlayStation is Sony's brand.

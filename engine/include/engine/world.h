@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <entt/entt.hpp>
 
@@ -37,6 +38,18 @@ public:
     template <Component T>
     T& Get(Entity entity) {
         return registry_.get<T>(entity);
+    }
+
+    // Adds a component, or replaces it if the entity already has one.
+    template <Component T>
+    T& Add(Entity entity, T component) {
+        return registry_.emplace_or_replace<T>(entity, std::move(component));
+    }
+
+    // Returns nullptr when the entity does not have this component.
+    template <Component T>
+    T* TryGet(Entity entity) {
+        return registry_.try_get<T>(entity);
     }
 
     // All entities that have every listed component:

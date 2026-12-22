@@ -7,7 +7,14 @@ target_compile_definitions(test_game_v2 PRIVATE TEST_STEP=10.0f)
 engine_add_game(test_not_a_game not_a_game.cpp)
 engine_add_game(test_old_game old_game.cpp)
 
-add_executable(engine_tests main.cpp world_tests.cpp game_module_tests.cpp)
+add_executable(engine_tests
+    main.cpp
+    game_module_tests.cpp
+    image_tests.cpp
+    scene_math_tests.cpp
+    world_tests.cpp)
+# Lets the tests reach a few small headers that games cannot use.
+target_include_directories(engine_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_link_libraries(engine_tests PRIVATE engine doctest::doctest)
 target_compile_definitions(engine_tests PRIVATE
     TEST_GAME_V1="$<TARGET_FILE:test_game_v1>"
@@ -18,3 +25,10 @@ add_dependencies(engine_tests test_game_v1 test_game_v2 test_not_a_game test_old
 engine_configure_target(engine_tests)
 
 add_test(NAME engine_tests COMMAND engine_tests)
+
+# Needs a graphics card. Leave it out with: ctest --label-exclude gpu
+add_executable(render_tests render_tests.cpp)
+target_link_libraries(render_tests PRIVATE engine raylib doctest::doctest)
+engine_configure_target(render_tests)
+add_test(NAME render_tests COMMAND render_tests)
+set_tests_properties(render_tests PROPERTIES LABELS gpu)

@@ -21,7 +21,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: cmake --preset windows
       - run: cmake --build --preset windows-release --parallel
-      - run: ctest --preset windows-release
+      # GitHub's computers have no graphics card, so skip the tests that draw.
+      - run: ctest --preset windows-release --label-exclude gpu
       - uses: actions/upload-artifact@v7
         with:
           name: editor-windows
@@ -37,4 +38,4 @@ jobs:
       - run: command -v ninja || brew install ninja
       - run: cmake --preset mac
       - run: cmake --build --preset mac-release
-      - run: ctest --preset mac-release
+      - run: ctest --preset mac-release --label-exclude gpu
