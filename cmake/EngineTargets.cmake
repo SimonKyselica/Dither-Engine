@@ -36,6 +36,8 @@ function(engine_add_game target)
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
+        # The editor looks for it here, whichever build tool made it.
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
         PREFIX ""
         SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
     engine_configure_target(${target})

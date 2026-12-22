@@ -19,7 +19,7 @@
 #include "engine/script_runner.h"
 
 #include "game_build.h"
-#include "process.h"
+#include "background_process.h"
 
 namespace fs = std::filesystem;
 using namespace engine;

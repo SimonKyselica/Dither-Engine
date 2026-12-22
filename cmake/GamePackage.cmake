@@ -32,9 +32,6 @@ if(NOT TARGET engine)
     endforeach()
 endif()
 
-if(NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
-    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY \"\${CMAKE_BINARY_DIR}/bin\")
-endif()
 # Code editors read this file to complete names and to find mistakes.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include([[${PROJECT_SOURCE_DIR}/cmake/EngineTargets.cmake]])

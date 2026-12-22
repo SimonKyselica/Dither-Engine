@@ -1,0 +1,4 @@
+# Tells code editors that use clangd, such as VS Code, how the editor builds the
+# scripts. The file it points to appears after the first build.
+CompileFlags:
+  CompilationDatabase: build/mac

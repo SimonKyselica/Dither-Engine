@@ -4,7 +4,7 @@
 #include <optional>
 #include <string>
 
-#include "process.h"
+#include "background_process.h"
 
 // Asks for a folder with the dialog of macOS or Windows.
 class FolderDialog {

@@ -2,7 +2,7 @@
 
 Written 22 December 2026.
 
-**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3 and 4 are built and work on the Mac; the editor still has to be tried on Windows.
+**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3, 4 and 5 are built and work on the Mac. On Windows, automatic tests check that scripts are built and run, but the editor itself still has to be tried there.
 
 ## Goal
 
@@ -53,7 +53,7 @@ game       your C++ gameplay code, one library per game project
 
 You work with entities, components and scripts, as in Unity. EnTT stores the data underneath, so the engine's own systems (rendering, physics, animation) stay fast. You never have to use EnTT directly.
 
-Your gameplay code would look roughly like this:
+Your gameplay code looks like this:
 
 ```cpp
 class Door : public Script {
@@ -75,7 +75,7 @@ private:
 REGISTER_SCRIPT(Door, openAngle, speed);
 ```
 
-The last line puts `openAngle` and `speed` in the Inspector and saves them in the scene. Engine components use the same registration, and Lua will use it later too.
+The last line puts `openAngle` and `speed` in the Inspector and saves them in the scene. The scene only stores the name of a script and the values you changed, so it also opens when the code does not compile. Lua scripts will appear in the Inspector in the same way.
 
 ## The PS1 look
 

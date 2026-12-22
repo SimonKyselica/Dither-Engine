@@ -1,6 +1,7 @@
 # Everything except main.cpp is a library, so that editor_tests can use it too.
 add_library(editor_ui STATIC
     src/assets.cpp
+    src/background_process.cpp
     src/console.cpp
     src/console_panel.cpp
     src/drag_and_drop.cpp
@@ -21,7 +22,6 @@ add_library(editor_ui STATIC
     src/mouse_lock.cpp
     src/objects.cpp
     src/place_in_tree.cpp
-    src/process.cpp
     src/project_panel.cpp
     src/projects.cpp
     src/scene_overlay.cpp

@@ -8,7 +8,7 @@
 
 #include "engine/log.h"
 
-#include "process.h"
+#include "background_process.h"
 
 // Turns the scripts of a project into a library that the editor can load. CMake
 // and the compiler do the work, in the background.

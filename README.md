@@ -51,7 +51,7 @@ The editor works much like Unity. On Windows, use Ctrl where this says Cmd.
 | Save | Cmd+S |
 | Play, stop | Cmd+P. Stop puts everything back as it was |
 
-The player sees the scene through the first object with a **Camera**. The **Environment** panel sets the sky, ambient light and fog of a scene, and the **PS1 look** panel switches each effect on and off.
+The player sees the scene through the first object with a **Camera**. The **Environment** panel sets the sky, ambient light and fog of a scene, and the **PS1 look** panel switches each effect on and off for the whole project.
 
 Scenes are in `projects/sandbox/scenes`. Double-click one in the Project panel to open it. They are plain text, so Git shows exactly what changed.
 
@@ -83,26 +83,77 @@ A prefab is an object saved in a file of its own, to use it many times. Drag an 
 
 Models work in the same way, except that only Blender can change their file.
 
-## Try changing game code
+## Write gameplay in C++
 
-1. Start the editor and leave it open.
-2. In `projects/sandbox/sandbox_game.cpp`, change `kSpinSpeed`.
-3. Run the build command again. **Load new build** appears in the editor's menu bar.
-4. Click it, then press **Play**.
+A script is a C++ class that belongs to an object, like a MonoBehaviour in Unity.
 
-`engine::Log("text")` writes to the editor's Console.
+1. Select an object and choose **Add component > New script...**. Type a name, such as *Door*.
+2. The editor makes `scripts/Door.cpp`, adds it to the object and opens the file. Write your code and save it.
+3. Press **Build** (Cmd+B), or just **Play**, which builds first when the code has changed. Mistakes appear in the Console with their file and line. Double-click one to open the file.
+4. Change the values in the Inspector. They are saved in the scene, so the same script can be fast on one object and slow on another.
+
+```cpp
+#include "engine/script.h"
+using namespace engine;
+
+class Spin : public Script {
+public:
+    float speed = 45.0f; // degrees per second
+
+    void OnUpdate(float dt) override {
+        transform().rotation.y += speed * dt;
+    }
+};
+
+REGISTER_SCRIPT(Spin, speed);
+```
+
+The last line makes the class known to the editor. Every variable in it appears in the Inspector. It can be a `float`, `int`, `bool`, `std::string` or `Vec3`.
+
+| Inside a script | What it does |
+|---|---|
+| `OnStart()`, `OnUpdate(dt)` | Called once at the start, and then every frame |
+| `OnInteract(player)` | Called when another script calls `Interact` on this object |
+| `transform()` | Position, rotation and scale of the object |
+| `TryGet<Light>()` | Another component of the object, or `nullptr` |
+| `world().Find("Lamp")` | Another object by its name |
+| `FindScript<Door>(entity)` | The script of another object, or `nullptr` |
+| `input().Held("Run")` | Whether a key is down. `Pressed` and `Released` are true for one frame |
+| `input().Value("Move right")` | A number, from keys as well as from a gamepad stick |
+| `Log("text")` | Writes to the Console |
+
+While playing, the Inspector shows the values of the running script, and you can change them. Stop brings the old ones back, so note down the ones you like.
+
+`projects/sandbox/scripts` has four short examples. Press Play in the sandbox, walk with W, A, S and D, look with the mouse, and open the doors with E. Esc gives the mouse back to the editor. There are no collisions yet, so you can walk through walls.
+
+If a script fails with a C++ exception, only that script stops. A worse mistake, such as using a `nullptr`, closes the whole editor. The next time you open the project, it offers to bring back the unsaved changes of the scene.
+
+**Code editors:** after the first build, names complete themselves in VS Code on the Mac: install its **clangd** extension and open the project's folder. On Windows, open the solution in the project's `build\windows` folder with Visual Studio. If you build there instead of in the editor, **Load new build** appears in the menu bar.
+
+## Choose the keys
+
+Scripts ask for actions such as *Jump*, and the **Input** panel says which keys belong to them. Open an action, click **Add a key** and press the key, a mouse button or a gamepad button. The number beside it is what the key adds: *Move right* has D with 1 and A with -1.
+
+## Start your own game
+
+**File > New project...** makes a folder with a small scene and a script, anywhere you like. It is separate from the engine, so it can have its own Git repository. **File > Open project...** lists the projects you used before.
+
+The name, the start scene, the keys and the PS1 look are saved by themselves in `project.json`. To choose the start scene, right-click it in the Project panel.
+
+Every computer builds the code of a project for itself, into the project's `build` folder. Don't put that folder in Git.
 
 ## Folders
 
 | Folder | What is in it |
 |---|---|
-| `engine` | The shared library with the world, scene files, model import, renderer and game code loader |
+| `engine` | The shared library with the world, scene files, model import, renderer, scripts and input |
 | `editor` | The editor program |
-| `projects/sandbox` | A tiny sample game with its scene, models and pictures |
+| `projects/sandbox` | A tiny sample game with its scene, scripts, models and pictures |
+| `templates/new_project` | What a new project begins with |
 | `tools` | The Blender add-on |
 | `tests` | Automatic tests |
 | `cmake` | Library versions and shared build settings |
 
-`render_tests` draws small scenes and checks the pixels. `editor_tests` uses the editor with a pretend mouse and keyboard. Both need a graphics card, so GitHub skips them and your own computers run them.
+`project_tests` builds small games with the real compiler. `render_tests` draws small scenes and checks the pixels. `editor_tests` uses the editor with a pretend mouse and keyboard. The last two need a graphics card, so GitHub skips them and your own computers run them.
 
 For fast, optimised builds, use the `mac-release` or `windows-release` preset for building and testing.

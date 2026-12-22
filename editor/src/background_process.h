@@ -1,5 +1,7 @@
 #pragma once
 
+// Not called process.h, because Windows has a system file with that name.
+
 #include <memory>
 #include <string>
 #include <vector>

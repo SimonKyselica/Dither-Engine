@@ -13,6 +13,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "imgui.h"
@@ -106,6 +107,13 @@ public:
             }
         }
         return std::nullopt;
+    }
+
+    // Whether an item with this label is in any other window, such as a menu.
+    bool IsOutside(const std::string& window, const std::string& label) const {
+        return std::any_of(items_.begin(), items_.end(), [&](const UiItem& item) {
+            return item.label == label && item.window != window;
+        });
     }
 
     ImVec2 Where(const std::string& label, const std::string& window = "") const {
@@ -952,6 +960,296 @@ TEST_CASE("parts of a model keep their order, but can leave it") {
     engine::SceneFromText(moved, world);
     CHECK(user.Scene() == moved);
     CHECK(world.Parent(world.Find("Door")) == kNoEntity);
+}
+
+// --- Scripts, input and projects ---------------------------------------------
+
+namespace {
+
+// Real builds take a few seconds, however many frames that is.
+void WaitForBuild(User& user) {
+    const auto start = std::chrono::steady_clock::now();
+    while (user.editor.build.IsRunning()) {
+        user.Frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::minutes(2));
+    }
+    user.Frames(4);
+}
+
+void WriteText(const fs::path& file, const std::string& text) {
+    std::string error;
+    REQUIRE_MESSAGE(engine::WriteWholeFile(file, text, error), error);
+    Touch(file);
+}
+
+std::string BuildErrors(const Editor& editor) {
+    std::string text;
+    for (const Console::Line& line : editor.console.Lines()) {
+        if (line.fromBuild) {
+            text += line.text + "\n";
+        }
+    }
+    return text;
+}
+
+// A slot of the selected object.
+engine::ScriptSlot* SlotOf(Editor& editor, const std::string& script) {
+    auto* scripts = editor.world.TryGet<engine::Scripts>(editor.selected);
+    return scripts ? scripts->Find(script) : nullptr;
+}
+
+} // namespace
+
+TEST_CASE("the values of a script are changed in the Inspector") {
+    User user;
+    Editor& editor = user.editor;
+    CreateObject(editor, NewObject::Cube);
+    user.Frames(2);
+    user.Click("Add component", "Inspector");
+    user.Click("Spin");
+    REQUIRE(SlotOf(editor, "Spin") != nullptr);
+    CHECK(SlotOf(editor, "Spin")->values.empty()); // the values of the code count
+    user.Click("Add component", "Inspector");
+    CHECK(user.IsOutside("Inspector", "Mover"));
+    CHECK_FALSE(user.IsOutside("Inspector", "Spin")); // only one of each kind
+    user.ClickAt({700, 5});                           // closes the menu
+    const std::string before = user.Scene();
+
+    const ImVec2 speed = user.Where("Speed", "Inspector");
+    user.Drag(speed, {speed.x + 60, speed.y});
+    REQUIRE(SlotOf(editor, "Spin")->values.contains("speed"));
+    const float chosen = std::stof(SlotOf(editor, "Spin")->values["speed"]);
+    CHECK(chosen > 45.0f);
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(user.Scene() == before);
+    user.Press(kCtrl | ImGuiKey_Y);
+
+    user.Click("Greeting", "Inspector");
+    user.Press(kCtrl | ImGuiKey_A);
+    user.Type("Dobrý deň");
+    user.Press(ImGuiKey_Enter);
+    const std::string edited = user.Scene();
+
+    // While playing, the same fields show and change the running script.
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(editor.playing);
+    CHECK(editor.console.Lines().back().text.find("Dobrý deň") != std::string::npos);
+    const float start = user.TransformOf("Cube").rotation.y;
+    user.Frames(6);
+    CHECK(user.TransformOf("Cube").rotation.y - start == doctest::Approx(chosen * 0.1f));
+    const ImVec2 live = user.Where("Speed", "Inspector");
+    user.Drag(live, {live.x - 100, live.y});
+    const float fast = user.TransformOf("Cube").rotation.y;
+    user.Frames(6);
+    CHECK(user.TransformOf("Cube").rotation.y - fast < chosen * 0.1f);
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK_FALSE(editor.playing);
+    CHECK(user.Scene() == edited); // Stop brings everything back
+
+    // A script that is not in the code keeps its values.
+    editor.world.Get<engine::Scripts>(editor.selected).list.push_back({"Ghost", {{"a", "1"}}});
+    editor.edited = true;
+    user.Frames(2);
+    CHECK(user.Find("Ghost", "Inspector").has_value());
+    user.Press(kCtrl | ImGuiKey_P);
+    user.Frames(4);
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(SlotOf(editor, "Ghost") != nullptr);
+    CHECK(SlotOf(editor, "Ghost")->values["a"] == "1");
+}
+
+TEST_CASE("keys are chosen in the Input panel and saved with the project") {
+    User user;
+    Editor& editor = user.editor;
+    const fs::path file = user.project / "project.json";
+    CHECK_FALSE(fs::exists(file)); // nothing was changed yet
+    editor.panelToFront = "Input";
+    user.Frames(4);
+    user.Click("Jump###action", "Input");
+    user.held = {"Left mouse button"}; // the click on the button is not the answer
+    user.Click("Add a key", "Input");
+    user.Frames(4);
+    user.held = {};
+    user.Frames(2);
+    user.held = {"J"};
+    user.Frames(2);
+    user.held = {};
+    const auto jump = [&]() -> const engine::InputAction& {
+        const auto& actions = editor.project.input;
+        const auto found = std::find_if(actions.begin(), actions.end(),
+                                        [](const auto& action) { return action.name == "Jump"; });
+        REQUIRE(found != actions.end());
+        return *found;
+    };
+    REQUIRE(jump().bindings.size() == 3); // Space, a gamepad button, and now J
+    CHECK(engine::ControlNames()[static_cast<std::size_t>(jump().bindings.back().control)] == "J");
+    CHECK(editor.listening.action == -1);
+
+    user.Frames(kUntilNoticed);
+    CHECK(TextOf(file).find("\"J\": 1.0") != std::string::npos);
+    editor.project.look.fog = false; // what the PS1 look panel does
+    user.Frames(kUntilNoticed);
+    CHECK(TextOf(file).find("\"fog\": false") != std::string::npos);
+
+    // Another program changes the file, for example Git.
+    std::string text = TextOf(file);
+    text.replace(text.find("\"fog\": false"), 12, "\"fog\": true");
+    WriteText(file, text);
+    user.Frames(kUntilNoticed);
+    CHECK(editor.project.look.fog);
+
+    // A broken file is left alone, so that it can be repaired.
+    WriteText(file, "{ broken");
+    user.Frames(kUntilNoticed);
+    editor.project.look.fog = false;
+    user.Frames(kUntilNoticed);
+    CHECK(TextOf(file) == "{ broken");
+    WriteText(file, text);
+    user.Frames(kUntilNoticed);
+    CHECK(editor.project.look.fog);
+    CHECK(jump().bindings.size() == 3);
+}
+
+TEST_CASE("the game only gets the keys while its panel is in use") {
+    User user;
+    Editor& editor = user.editor;
+    CreateObject(editor, NewObject::Cube);
+    user.Frames(2);
+    user.held = {"D"};
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(editor.playing);
+    user.Frames(4);
+    CHECK(editor.gameInput.HasKeyboard());
+    CHECK(editor.input.Value("Move right") == 1.0f);
+    const std::size_t objects = editor.world.Roots().size();
+    user.Press(kCtrl | ImGuiKey_D); // crouching and walking must not copy anything
+    user.Press(ImGuiKey_Delete);
+    CHECK(editor.world.Roots().size() == objects);
+
+    user.Click("Cube", "Hierarchy");
+    CHECK_FALSE(editor.gameInput.HasKeyboard());
+    CHECK(editor.input.Value("Move right") == 0.0f);
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK_FALSE(editor.playing);
+}
+
+TEST_CASE("a new project is made, and its code built and played") {
+    User user;
+    Editor& editor = user.editor;
+    editor.recentProjectsFile = user.project / "recent.txt";
+    editor.gameLibrary.clear();
+    user.Menu("File", "New project...");
+    user.Press(kCtrl | ImGuiKey_A);
+    user.Type("Tichý dom");
+    user.Click("##folder");
+    user.Press(kCtrl | ImGuiKey_A);
+    user.Type(engine::PathText(user.project));
+    user.Click("Make project");
+    const fs::path folder = user.project / fs::path(u8"Tichý dom");
+    REQUIRE(editor.projectFolder == folder);
+    CHECK(editor.project.name == "Tichý dom");
+    CHECK(editor.sceneFile == folder / "scenes" / "start.scene");
+    CHECK(editor.build.IsRunning()); // the example script
+    user.Press(kCtrl | ImGuiKey_P); // waits for the build
+    CHECK_FALSE(editor.playing);
+    WaitForBuild(user);
+    REQUIRE_MESSAGE(editor.playing, BuildErrors(editor));
+    const float before = user.TransformOf("Cube").rotation.y;
+    user.Frames(5);
+    CHECK(user.TransformOf("Cube").rotation.y != before);
+    user.Press(kCtrl | ImGuiKey_P);
+
+    // A new script for the selected object.
+    editor.selected = editor.world.Find("Cube");
+    user.Frames(2);
+    user.Menu("Create", "New script...");
+    user.Type("red door");
+    user.Click("Make script");
+    const fs::path script = folder / "scripts" / "RedDoor.cpp";
+    REQUIRE(fs::exists(script));
+    CHECK(SlotOf(editor, "RedDoor") != nullptr);
+    WaitForBuild(user);
+    REQUIRE_MESSAGE(editor.module.FindScript("RedDoor") != nullptr, BuildErrors(editor));
+    CHECK(BuildErrors(editor).empty()); // the new file has no warnings either
+    CHECK(ProblemWithScriptName(editor, "RedDoor") != "");
+    CHECK(ProblemWithScriptName(editor, "World") != "");
+    CHECK(ProblemWithScriptName(editor, "2Fast") != "");
+    CHECK(ProblemWithScriptName(editor, "Dvere") == "");
+
+    // A mistake is shown in the Console, and the old code stays.
+    const std::string good = TextOf(script);
+    WriteText(script, good + "\nint wrong = nothing;\n");
+    user.Frames(kUntilNoticed);
+    CHECK(editor.codeOutdated);
+    user.Click("Build###Build", "##MainMenuBar");
+    REQUIRE(editor.build.IsRunning());
+    WaitForBuild(user);
+    CHECK(BuildErrors(editor).find("scripts/RedDoor.cpp, line ") != std::string::npos);
+    CHECK(ImGui::FindWindowByName("Console")->DockTabIsVisible);
+    CHECK(editor.module.FindScript("RedDoor") != nullptr);
+    CHECK_FALSE(editor.playing);
+
+    // Play builds the corrected file first.
+    WriteText(script, good);
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK_FALSE(editor.playing);
+    WaitForBuild(user);
+    CHECK(editor.playing);
+    CHECK(BuildErrors(editor).empty());
+    user.Press(kCtrl | ImGuiKey_P);
+
+    // Back to the first project, which asks to save the new script slot.
+    OpenProject(editor, user.project);
+    CHECK_FALSE(editor.module.IsLoaded());
+    CHECK(RecentProjects(editor) == std::vector<fs::path>{user.project, folder});
+    user.Menu("File", "Open project...");
+    user.Click(engine::PathText(folder.filename()) + "##" + engine::PathText(folder));
+    CHECK(editor.projectFolder == folder);
+    CHECK_FALSE(editor.build.IsRunning()); // nothing has changed
+    CHECK(editor.module.FindScript("RedDoor") != nullptr);
+    CHECK_FALSE(MakeProject(editor, "Tichý dom", folder)); // never over another one
+}
+
+TEST_CASE("changes survive a crash while playing") {
+    User user;
+    Editor& editor = user.editor;
+    const fs::path scene = user.project / "scenes" / "room.scene";
+    const fs::path copy = user.project / "build" / "recovery.txt";
+    REQUIRE(SaveSceneAs(editor, scene));
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK_FALSE(fs::exists(copy)); // everything is saved
+    user.Press(kCtrl | ImGuiKey_P);
+
+    CreateObject(editor, NewObject::Cube);
+    user.Frames(2);
+    const std::string changed = user.Scene();
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(fs::exists(copy));
+    const std::string text = TextOf(copy);
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK_FALSE(fs::exists(copy)); // the game stopped normally
+
+    // The editor closes while playing, and is started again.
+    WriteText(copy, text);
+    OpenProject(editor, user.project);
+    user.Frames(4);
+    REQUIRE(editor.dialog == Dialog::Recover);
+    CHECK(editor.world.Find("Cube") == kNoEntity);
+    user.Click("Bring them back");
+    CHECK(user.Scene() == changed);
+    CHECK(editor.sceneFile == scene);
+    CHECK_FALSE(editor.history.IsSaved());
+    CHECK_FALSE(fs::exists(copy));
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(editor.history.IsSaved());
+
+    WriteText(copy, text);
+    OpenProject(editor, user.project);
+    user.Frames(4);
+    user.Click("Throw them away");
+    CHECK_FALSE(fs::exists(copy));
+    CHECK(editor.world.Find("Cube") == kNoEntity);
 }
 
 TEST_CASE("the layout can be reset") {
