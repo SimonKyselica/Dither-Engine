@@ -50,6 +50,7 @@ std::vector<std::string> ConfigureCommand(const fs::path& project) {
             command.push_back(option + value);
         }
     };
+    add("-DCMAKE_BUILD_TYPE=", BUILD_TYPE);
     add("-A", BUILD_GENERATOR_PLATFORM);
     add("-DCMAKE_GENERATOR_INSTANCE=", BUILD_GENERATOR_INSTANCE);
     add("-DCMAKE_MAKE_PROGRAM=", BUILD_MAKE_PROGRAM);

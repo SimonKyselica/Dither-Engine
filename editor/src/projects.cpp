@@ -227,6 +227,15 @@ bool MakeProject(Editor& editor, const std::string& name, const fs::path& folder
     return true;
 }
 
+fs::path FolderForNewProjects(const Editor& editor) {
+    // The template is in <engine>/templates/new_project.
+    const fs::path engine =
+        PathFromText(TEMPLATE_FOLDER).lexically_normal().parent_path().parent_path();
+    const fs::path inside = editor.projectFolder.lexically_relative(engine);
+    const bool isInside = !inside.empty() && *inside.begin() != "..";
+    return (isInside ? engine : editor.projectFolder).parent_path();
+}
+
 std::vector<fs::path> RecentProjects(const Editor& editor) {
     std::vector<fs::path> projects;
     const std::string text = ReadWholeFile(editor.recentProjectsFile).value_or("");

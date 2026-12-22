@@ -336,8 +336,7 @@ bool DrawFolderInput(Editor& editor, const char* question) {
 void DrawNewProject(Editor& editor) {
     if (ImGui::IsWindowAppearing()) {
         editor.newName = "My game";
-        // Beside the project that is open now.
-        editor.folderText = engine::PathText(editor.projectFolder.parent_path());
+        editor.folderText = engine::PathText(FolderForNewProjects(editor));
         ImGui::SetKeyboardFocusHere();
     }
     ImGui::TextUnformatted("Name of the game:");

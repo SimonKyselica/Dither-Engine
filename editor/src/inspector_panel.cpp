@@ -131,7 +131,7 @@ void DrawScripts(Editor& editor, const std::optional<Original>& original, Later&
                                              ? "The code is being built..."
                                          : editor.module.IsLoaded()
                                              ? "The game code has no script with this name."
-                                             : "Press Build to see the values of this script.");
+                                             : "Its values appear here once the code is built.");
             }
             if (ImGui::SmallButton("Open code")) {
                 later = [&editor, name = slot.type] { OpenScriptFile(editor, name); };

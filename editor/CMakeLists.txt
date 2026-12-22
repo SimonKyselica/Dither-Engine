@@ -40,6 +40,7 @@ if(NOT CMAKE_GENERATOR MATCHES "Visual Studio")
     set(make_program "${CMAKE_MAKE_PROGRAM}")
     set(compiler "${CMAKE_CXX_COMPILER}")
 endif()
+get_property(several_configs GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 string(TOLOWER "${CMAKE_SYSTEM_NAME}" system_name)
 string(REPLACE "darwin" "mac" system_name "${system_name}")
 target_compile_definitions(editor_ui PRIVATE
@@ -48,6 +49,8 @@ target_compile_definitions(editor_ui PRIVATE
     BUILD_LIBRARY_ENDING="${CMAKE_SHARED_LIBRARY_SUFFIX}"
     BUILD_CMAKE="${CMAKE_COMMAND}"
     BUILD_GENERATOR="${CMAKE_GENERATOR}"
+    # Some build tools keep Debug and Release apart by themselves, others must be told.
+    BUILD_TYPE="$<$<NOT:$<BOOL:${several_configs}>>:$<CONFIG>>"
     BUILD_GENERATOR_PLATFORM="${CMAKE_GENERATOR_PLATFORM}"
     BUILD_GENERATOR_INSTANCE="${CMAKE_GENERATOR_INSTANCE}"
     BUILD_MAKE_PROGRAM="${make_program}"

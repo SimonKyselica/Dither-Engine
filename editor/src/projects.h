@@ -15,6 +15,10 @@ void OpenProject(Editor& editor, const std::filesystem::path& folder);
 // Copies the template to a new folder. Returns false and shows why if it cannot.
 bool MakeProject(Editor& editor, const std::string& name, const std::filesystem::path& folder);
 
+// Beside the current project, but never inside the folder of the engine: that is a
+// public Git repository, and nobody should publish their game by accident.
+std::filesystem::path FolderForNewProjects(const Editor& editor);
+
 // Whether a folder has a project file.
 bool IsProject(const std::filesystem::path& folder);
 

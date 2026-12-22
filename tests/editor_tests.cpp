@@ -1139,6 +1139,11 @@ TEST_CASE("a new project is made, and its code built and played") {
     Editor& editor = user.editor;
     editor.recentProjectsFile = user.project / "recent.txt";
     editor.gameLibrary.clear();
+    CHECK(FolderForNewProjects(editor) == user.project.parent_path());
+    editor.projectFolder = fs::path(TEST_ASSETS).parent_path(); // inside the engine
+    CHECK(FolderForNewProjects(editor) ==
+          fs::path(TEST_ASSETS).parent_path().parent_path().parent_path());
+    editor.projectFolder = user.project;
     user.Menu("File", "New project...");
     user.Press(kCtrl | ImGuiKey_A);
     user.Type("Tichý dom");
