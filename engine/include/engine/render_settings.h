@@ -1,10 +1,9 @@
 #pragma once
 
-#include "engine/math.h"
-
 namespace engine {
 
-// The PS1 look. Every effect can be switched off or adjusted by itself.
+// The PS1 look of the whole game. Every effect can be switched off or adjusted
+// by itself.
 struct RenderSettings {
     // Draw a small picture and scale it up with sharp pixels. When off, the
     // picture has the full size of the window or panel.
@@ -34,14 +33,11 @@ struct RenderSettings {
 
     // Light is worked out per triangle corner and blended in between.
     bool lighting = true;
-    Vec3 ambientColor{0.25f, 0.25f, 0.3f}; // light that reaches everything
 
     // Distant things fade into the sky colour, and nothing beyond the fog is
-    // drawn at all.
+    // drawn at all. The distances and colours belong to the scene: see
+    // Environment.
     bool fog = true;
-    float fogStart = 5.0f;
-    float fogEnd = 24.0f;
-    Vec3 skyColor{0.05f, 0.06f, 0.09f};
 };
 
 } // namespace engine

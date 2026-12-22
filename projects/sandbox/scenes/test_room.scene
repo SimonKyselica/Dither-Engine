@@ -1,0 +1,675 @@
+{
+  "format": 1,
+  "environment": {
+    "skyColor": [0.05, 0.06, 0.09],
+    "ambientColor": [0.25, 0.25, 0.3],
+    "fogStart": 5.0,
+    "fogEnd": 24.0
+  },
+  "entities": [
+    {
+      "name": "Hall",
+      "components": {
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "children": [
+        {
+          "name": "Walls",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/hall_walls",
+              "texture": "test/brick",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Floor",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/hall_floor",
+              "texture": "test/tiles",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Ceiling",
+          "components": {
+            "Transform": {
+              "position": [0.0, 4.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/hall_ceiling",
+              "texture": "test/ceiling",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Pillar 1",
+          "components": {
+            "Transform": {
+              "position": [-3.6, 0.0, -3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/pillar",
+              "texture": "test/brick",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Pillar 2",
+          "components": {
+            "Transform": {
+              "position": [-3.6, 0.0, 3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/pillar",
+              "texture": "test/brick",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Pillar 3",
+          "components": {
+            "Transform": {
+              "position": [3.6, 0.0, -3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/pillar",
+              "texture": "test/brick",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Pillar 4",
+          "components": {
+            "Transform": {
+              "position": [3.6, 0.0, 3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/pillar",
+              "texture": "test/brick",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Lamp",
+          "components": {
+            "Transform": {
+              "position": [0.0, 3.93, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/lamp",
+              "texture": "",
+              "tint": [1.0, 0.82, 0.58],
+              "lit": false
+            }
+          },
+          "children": [
+            {
+              "name": "Light",
+              "components": {
+                "Transform": {
+                  "position": [0.0, -0.4, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "Light": {
+                  "type": "Point",
+                  "color": [1.0, 0.82, 0.58],
+                  "intensity": 2.6,
+                  "range": 11.0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Corridor",
+      "components": {
+        "Transform": {
+          "position": [0.0, 0.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "children": [
+        {
+          "name": "Segment 1",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -3.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "children": [
+            {
+              "name": "Walls",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_walls",
+                  "texture": "test/brick",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Floor",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_floor",
+                  "texture": "test/tiles",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Ceiling",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 3.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_ceiling",
+                  "texture": "test/ceiling",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Segment 2",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -9.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "children": [
+            {
+              "name": "Walls",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_walls",
+                  "texture": "test/brick",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Floor",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_floor",
+                  "texture": "test/tiles",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Ceiling",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 3.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_ceiling",
+                  "texture": "test/ceiling",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Segment 3",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -15.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "children": [
+            {
+              "name": "Walls",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_walls",
+                  "texture": "test/brick",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Floor",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_floor",
+                  "texture": "test/tiles",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Ceiling",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 3.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_ceiling",
+                  "texture": "test/ceiling",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Segment 4",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -21.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "children": [
+            {
+              "name": "Walls",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_walls",
+                  "texture": "test/brick",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Floor",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_floor",
+                  "texture": "test/tiles",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Ceiling",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 3.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_ceiling",
+                  "texture": "test/ceiling",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Segment 5",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -27.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "children": [
+            {
+              "name": "Walls",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_walls",
+                  "texture": "test/brick",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Floor",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_floor",
+                  "texture": "test/tiles",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            },
+            {
+              "name": "Ceiling",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 3.0, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "MeshRenderer": {
+                  "mesh": "test/corridor_ceiling",
+                  "texture": "test/ceiling",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "End",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -30.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/corridor_end",
+              "texture": "test/brick",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Green lamp",
+          "components": {
+            "Transform": {
+              "position": [0.0, 2.93, -5.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/lamp",
+              "texture": "",
+              "tint": [0.55, 1.0, 0.62],
+              "lit": false
+            }
+          },
+          "children": [
+            {
+              "name": "Light",
+              "components": {
+                "Transform": {
+                  "position": [0.0, -0.4, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "Light": {
+                  "type": "Point",
+                  "color": [0.55, 1.0, 0.62],
+                  "intensity": 2.0,
+                  "range": 6.5
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Red lamp",
+          "components": {
+            "Transform": {
+              "position": [0.0, 2.93, -15.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/lamp",
+              "texture": "",
+              "tint": [1.0, 0.3, 0.22],
+              "lit": false
+            }
+          },
+          "children": [
+            {
+              "name": "Light",
+              "components": {
+                "Transform": {
+                  "position": [0.0, -0.4, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0]
+                },
+                "Light": {
+                  "type": "Point",
+                  "color": [1.0, 0.3, 0.22],
+                  "intensity": 2.4,
+                  "range": 7.0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Crates",
+      "components": {
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "children": [
+        {
+          "name": "Crate 1",
+          "components": {
+            "Transform": {
+              "position": [-4.9, 0.5, -1.2],
+              "rotation": [0.0, 12.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/crate",
+              "texture": "test/wood",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Crate 2",
+          "components": {
+            "Transform": {
+              "position": [-5.0, 0.5, 0.2],
+              "rotation": [0.0, -6.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/crate",
+              "texture": "test/wood",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Crate 3",
+          "components": {
+            "Transform": {
+              "position": [-4.9, 1.5, -0.6],
+              "rotation": [0.0, 28.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "MeshRenderer": {
+              "mesh": "test/crate",
+              "texture": "test/wood",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        },
+        {
+          "name": "Crate 4",
+          "components": {
+            "Transform": {
+              "position": [2.6, 0.4, -5.1],
+              "rotation": [0.0, 20.0, 0.0],
+              "scale": [0.8, 0.8, 0.8]
+            },
+            "MeshRenderer": {
+              "mesh": "test/crate",
+              "texture": "test/wood",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cube",
+      "components": {
+        "Transform": {
+          "position": [0.0, 1.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "MeshRenderer": {
+          "mesh": "test/crate",
+          "texture": "test/wood",
+          "tint": [1.0, 1.0, 1.0],
+          "lit": true
+        }
+      },
+      "children": [
+        {
+          "name": "Satellite",
+          "components": {
+            "Transform": {
+              "position": [2.2, 0.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [0.4, 0.4, 0.4]
+            },
+            "MeshRenderer": {
+              "mesh": "test/crate",
+              "texture": "test/wood",
+              "tint": [1.0, 1.0, 1.0],
+              "lit": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

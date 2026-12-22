@@ -1,0 +1,15 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+namespace engine {
+
+// A path as UTF-8 text, for messages and for ImGui. On Windows path.string()
+// fails for letters that are not in the computer's own language.
+inline std::string PathText(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+} // namespace engine

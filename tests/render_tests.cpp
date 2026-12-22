@@ -6,7 +6,9 @@
 #include <array>
 #include <cmath>
 #include <set>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "engine/renderer.h"
@@ -37,14 +39,21 @@ struct Stage {
         settings.smallTextures = false;
         settings.lighting = false;
         settings.fog = false;
-        settings.skyColor = {0, 0, 0};
+        world.environment.skyColor = {0, 0, 0};
     }
 
-    Entity Add(const MeshData& mesh, TextureId texture = TextureId::None, Vec3 position = {}) {
+    Entity Add(const MeshData& mesh, AssetId texture = AssetId::None) {
         const Entity entity = world.CreateEntity("Object");
-        world.Get<engine::Transform>(entity).position = position;
-        world.Add(entity, MeshRenderer{.mesh = renderer.CreateMesh(mesh), .texture = texture});
+        const AssetId id = Asset("mesh " + std::to_string(world.Roots().size()));
+        REQUIRE(renderer.SetMesh(id, mesh));
+        world.Add(entity, MeshRenderer{.mesh = id, .texture = texture});
         return entity;
+    }
+
+    AssetId AddTexture(ImageData image) {
+        const AssetId id = Asset("texture");
+        renderer.SetTexture(id, std::move(image));
+        return id;
     }
 
     ImageData Draw(int width = kWidth, int height = kHeight) {
@@ -93,7 +102,7 @@ constexpr Rgb kWhite{255, 255, 255};
 
 TEST_CASE("the picture is the right way up and not mirrored") {
     Stage stage;
-    const TextureId texture = stage.renderer.CreateTexture(
+    const AssetId texture = stage.AddTexture(
         MakeImage(2, 2, {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 255, 255}}));
     stage.Add(Wall(2, 2, -3), texture);
     const ImageData image = stage.Draw();
@@ -219,9 +228,9 @@ TEST_CASE("texture warping ignores depth") {
     // warped texture is halfway too. The correct one is still in the near half,
     // because distant parts look smaller.
     Stage stage;
-    stage.settings.skyColor = {1, 0, 0};
-    const TextureId texture =
-        stage.renderer.CreateTexture(MakeImage(1, 2, {{255, 255, 255, 255}, {0, 0, 0, 255}}));
+    stage.world.environment.skyColor = {1, 0, 0};
+    const AssetId texture =
+        stage.AddTexture(MakeImage(1, 2, {{255, 255, 255, 255}, {0, 0, 0, 255}}));
     MeshData floor;
     AddQuad(floor, {-1, 0, -2.5f}, {2, 0, 0}, {0, 0, -9.5f}, 1, 1, {1, 1});
     stage.Add(floor, texture);
@@ -251,8 +260,8 @@ TEST_CASE("texture warping ignores depth") {
 
 TEST_CASE("texture warping does not change surfaces that face the camera") {
     Stage stage;
-    const TextureId texture =
-        stage.renderer.CreateTexture(MakeImage(2, 1, {{255, 255, 255, 255}, {90, 0, 0, 255}}));
+    const AssetId texture =
+        stage.AddTexture(MakeImage(2, 1, {{255, 255, 255, 255}, {90, 0, 0, 255}}));
     stage.Add(Wall(2, 2, -3), texture);
     const ImageData correct = stage.Draw();
     stage.settings.textureWarping = true;
@@ -271,7 +280,7 @@ TEST_CASE("small textures limit the number of colours, and can be adjusted") {
             pixel[3] = 255;
         }
     }
-    stage.Add(Wall(20, 20, -3), stage.renderer.CreateTexture(colorful));
+    stage.Add(Wall(20, 20, -3), stage.AddTexture(colorful));
     CHECK(ColorsIn(stage.Draw()).size() > 100);
 
     stage.settings.smallTextures = true;
@@ -285,8 +294,8 @@ TEST_CASE("small textures limit the number of colours, and can be adjusted") {
 
 TEST_CASE("see-through texture pixels show what is behind") {
     Stage stage;
-    const TextureId fence =
-        stage.renderer.CreateTexture(MakeImage(2, 1, {{255, 0, 0, 255}, {255, 0, 0, 0}}));
+    const AssetId fence =
+        stage.AddTexture(MakeImage(2, 1, {{255, 0, 0, 255}, {255, 0, 0, 0}}));
     for (const bool small : {false, true}) {
         CAPTURE(small);
         stage.settings.smallTextures = small;
@@ -302,9 +311,9 @@ TEST_CASE("see-through texture pixels show what is behind") {
 
 TEST_CASE("fog fades to the sky colour and skips what is beyond") {
     Stage stage;
-    stage.settings.skyColor = {0, 0, 1};
-    stage.settings.fogStart = 5.0f;
-    stage.settings.fogEnd = 15.0f;
+    stage.world.environment.skyColor = {0, 0, 1};
+    stage.world.environment.fogStart = 5.0f;
+    stage.world.environment.fogEnd = 15.0f;
     const Entity wall = stage.Add(Wall(60, 60, 0));
     const auto drawAt = [&](float distance) {
         stage.world.Get<engine::Transform>(wall).position.z = -distance;
@@ -329,7 +338,7 @@ TEST_CASE("fog fades to the sky colour and skips what is beyond") {
 TEST_CASE("point lights brighten nearby surfaces that face them") {
     Stage stage;
     stage.settings.lighting = true;
-    stage.settings.ambientColor = {0.1f, 0.1f, 0.1f};
+    stage.world.environment.ambientColor = {0.1f, 0.1f, 0.1f};
     const Entity wall = stage.Add(Wall(8, 8, -4, 16));
     const Entity lamp = stage.world.CreateEntity("Lamp");
     stage.world.Add(lamp, Light{.color = {1, 0, 0}, .intensity = 1.0f, .range = 4.0f});
@@ -353,7 +362,7 @@ TEST_CASE("point lights brighten nearby surfaces that face them") {
 TEST_CASE("directional lights shine along their own forward direction") {
     Stage stage;
     stage.settings.lighting = true;
-    stage.settings.ambientColor = {0, 0, 0};
+    stage.world.environment.ambientColor = {0, 0, 0};
     stage.Add(Wall(8, 8, -4));
     const Entity sun = stage.world.CreateEntity("Sun");
     stage.world.Add(sun, Light{.type = Light::Type::Directional});
@@ -363,13 +372,62 @@ TEST_CASE("directional lights shine along their own forward direction") {
     CHECK(At(stage.Draw(), 160, 120) == kBlack);
 }
 
+TEST_CASE("lights and objects follow their parents") {
+    Stage stage;
+    const Entity wall = stage.Add(Wall(1, 1, 0));
+    const Entity arm = stage.world.CreateEntity("Arm");
+    stage.world.Get<engine::Transform>(arm).rotation.y = 90.0f; // +X now points along -Z
+    stage.world.Get<engine::Transform>(wall) = {.position = {3, 0, 0}, .rotation = {0, -90, 0}};
+    CHECK(At(stage.Draw(), 160, 120) == kBlack);
+    REQUIRE(stage.world.SetParent(wall, arm));
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
+
+    stage.settings.lighting = true;
+    stage.world.environment.ambientColor = {0, 0, 0};
+    const Entity lamp = stage.world.CreateEntity("Lamp");
+    stage.world.Add(lamp, Light{.range = 2.0f});
+    stage.world.Get<engine::Transform>(lamp).position = {2, 0, 0};
+    CHECK(At(stage.Draw(), 160, 120) == kBlack);
+    REQUIRE(stage.world.SetParent(lamp, arm));
+    CHECK(At(stage.Draw(), 160, 120) != kBlack);
+}
+
+TEST_CASE("missing assets are easy to notice and do not crash") {
+    Stage stage;
+    const Entity wall = stage.Add(Wall(2, 2, -3), Asset("tests/never loaded"));
+    const auto colors = ColorsIn(stage.Draw());
+    CHECK(colors == std::set<Rgb>{kBlack, {255, 0, 255}});
+
+    stage.world.Get<MeshRenderer>(wall).mesh = Asset("tests/also never loaded");
+    CHECK(ColorsIn(stage.Draw()) == std::set<Rgb>{kBlack});
+    CHECK_FALSE(stage.renderer.HasMesh(Asset("tests/also never loaded")));
+}
+
+TEST_CASE("assets can be replaced while they are in use") {
+    Stage stage;
+    const AssetId texture = stage.AddTexture(MakeImage(1, 1, {{255, 0, 0, 255}}));
+    const Entity wall = stage.Add(Wall(2, 2, -3), texture);
+    for (const bool small : {false, true}) {
+        CAPTURE(small);
+        stage.settings.smallTextures = small;
+        stage.AddTexture(MakeImage(1, 1, {{255, 0, 0, 255}}));
+        CHECK(At(stage.Draw(), 160, 120) == Rgb{255, 0, 0});
+        stage.AddTexture(MakeImage(1, 1, {{0, 255, 0, 255}}));
+        CHECK(At(stage.Draw(), 160, 120) == Rgb{0, 255, 0});
+    }
+    CHECK(At(stage.Draw(), 20, 120) == kBlack);
+    REQUIRE(stage.renderer.SetMesh(stage.world.Get<MeshRenderer>(wall).mesh, Wall(20, 20, -3)));
+    CHECK(At(stage.Draw(), 20, 120) == Rgb{0, 255, 0});
+}
+
 TEST_CASE("bad meshes are refused") {
     Stage stage;
-    CHECK(stage.renderer.CreateMesh({}) == MeshId::None);
+    CHECK_FALSE(stage.renderer.SetMesh(Asset("empty"), {}));
     MeshData huge;
     huge.vertices.resize(65537);
     huge.indices = {0, 1, 2};
-    CHECK(stage.renderer.CreateMesh(huge) == MeshId::None);
+    CHECK_FALSE(stage.renderer.SetMesh(Asset("huge"), huge));
+    CHECK_FALSE(stage.renderer.SetMesh(AssetId::None, Wall(1, 1, 0)));
 }
 
 int main(int argc, char** argv) {

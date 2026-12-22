@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "raylib.h"
-#include "raymath.h"
 #include "rlgl.h"
 
 #include "render/light_list.h"
@@ -22,6 +21,7 @@ constexpr float kFarDistance = 500.0f;
 constexpr std::size_t kMaxVertices = 65536; // raylib stores indices in 16 bits
 
 struct MeshSlot {
+    bool loaded = false;
     Mesh mesh{};
     // The smallest easy ball around the mesh, used to skip unseen objects.
     Vec3 center;
@@ -31,6 +31,7 @@ struct MeshSlot {
 // Keeps the picture as it was, so the PS1 version can be made again whenever
 // the texture settings change.
 struct TextureSlot {
+    bool loaded = false;
     ImageData source;
     Texture2D original{};
     Texture2D reduced{};
@@ -61,21 +62,38 @@ Color ToColor(Vec3 color) {
     return {ToByte(color.x), ToByte(color.y), ToByte(color.z), 255};
 }
 
-// Scale first, then rotate (Z, X, Y), then move.
-Matrix ToMatrix(const engine::Transform& transform) {
-    const Vec3& p = transform.position;
-    const Vec3 r = transform.rotation * kDegreesToRadians;
-    const Vec3& s = transform.scale;
-    Matrix matrix = MatrixScale(s.x, s.y, s.z);
-    matrix = MatrixMultiply(matrix, MatrixRotateZ(r.z));
-    matrix = MatrixMultiply(matrix, MatrixRotateX(r.x));
-    matrix = MatrixMultiply(matrix, MatrixRotateY(r.y));
-    return MatrixMultiply(matrix, MatrixTranslate(p.x, p.y, p.z));
+Matrix ToRaylib(const Matrix4& m) {
+    const auto& [x, y, z] = m.axes;
+    return {
+        x.x, y.x, z.x, m.origin.x, //
+        x.y, y.y, z.y, m.origin.y, //
+        x.z, y.z, z.z, m.origin.z, //
+        0.0f, 0.0f, 0.0f, 1.0f,
+    };
 }
 
-Vec3 TransformPoint(Vec3 point, const Matrix& matrix) {
-    const Vector3 result = Vector3Transform({point.x, point.y, point.z}, matrix);
-    return {result.x, result.y, result.z};
+// Bright and ugly on purpose, so a missing texture is easy to notice.
+ImageData MissingTexture() {
+    ImageData image(2, 2);
+    image.pixels = {255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255};
+    return image;
+}
+
+// Returns the slot for an asset, making the list longer if needed.
+template <typename Slot>
+Slot& SlotFor(std::vector<Slot>& slots, AssetId id) {
+    const auto index = static_cast<std::size_t>(id);
+    if (index >= slots.size()) {
+        slots.resize(index + 1);
+    }
+    return slots[index];
+}
+
+// Returns nullptr when nothing is loaded for the asset.
+template <typename Slot>
+const Slot* FindSlot(const std::vector<Slot>& slots, AssetId id) {
+    const auto index = static_cast<std::size_t>(id);
+    return index < slots.size() && slots[index].loaded ? &slots[index] : nullptr;
 }
 
 // Makes sure the texture has this size, creating it again only when needed.
@@ -92,9 +110,10 @@ void ResizeTarget(RenderTexture2D& target, int width, int height) {
 } // namespace
 
 struct Renderer::Impl {
-    // Slot 0 is never used, because ID 0 means "none".
-    std::vector<MeshSlot> meshes{1};
-    std::vector<TextureSlot> textures{1};
+    // The position in these lists is the number behind the AssetId.
+    std::vector<MeshSlot> meshes;
+    std::vector<TextureSlot> textures;
+    Texture2D missingTexture{};
     int reducedSize = 0;
     int reducedColors = 0;
 
@@ -123,6 +142,7 @@ struct Renderer::Impl {
     }
 
     void UpdateReducedTextures(const RenderSettings& settings);
+    Texture2D TextureFor(AssetId id, bool reduced) const;
     void SendLights(const std::vector<ActiveLight>& lights);
     RenderStats DrawScene(World& world, const CameraView& camera, const RenderSettings& settings);
     void ReduceOutputColors(const RenderSettings& settings);
@@ -133,6 +153,7 @@ Renderer::Renderer() : impl_(std::make_unique<Impl>()) {
     r.material = LoadMaterialDefault();
     r.material.shader = LoadShaderFromMemory(kSceneVertexShader, kSceneFragmentShader);
     r.colorShader = LoadShaderFromMemory(nullptr, kColorFragmentShader);
+    r.missingTexture = UploadTexture(MissingTexture());
 
     const auto find = [&](const char* name) { return GetShaderLocation(r.material.shader, name); };
     r.uniform.snapGrid = find("snapGrid");
@@ -150,13 +171,16 @@ Renderer::Renderer() : impl_(std::make_unique<Impl>()) {
 
 Renderer::~Renderer() {
     Impl& r = *impl_;
-    for (std::size_t i = 1; i < r.meshes.size(); ++i) {
-        UnloadMesh(r.meshes[i].mesh);
+    for (const MeshSlot& slot : r.meshes) {
+        if (slot.loaded) {
+            UnloadMesh(slot.mesh);
+        }
     }
-    for (std::size_t i = 1; i < r.textures.size(); ++i) {
-        UnloadTexture(r.textures[i].original);
-        UnloadTexture(r.textures[i].reduced);
+    for (const TextureSlot& slot : r.textures) {
+        UnloadTexture(slot.original); // does nothing for an empty slot
+        UnloadTexture(slot.reduced);
     }
+    UnloadTexture(r.missingTexture);
     // UnloadMaterial also unloads the texture that was drawn last, which is
     // already gone. Texture 0 means "nothing to unload".
     r.material.maps[MATERIAL_MAP_DIFFUSE].texture = Texture2D{};
@@ -168,14 +192,17 @@ Renderer::~Renderer() {
     }
 }
 
-MeshId Renderer::CreateMesh(const MeshData& data) {
+bool Renderer::SetMesh(AssetId id, const MeshData& data) {
     const std::size_t vertexCount = data.vertices.size();
-    if (vertexCount == 0 || data.indices.empty() || vertexCount > kMaxVertices) {
-        TraceLog(LOG_ERROR, "Cannot create a mesh with %i vertices", static_cast<int>(vertexCount));
-        return MeshId::None;
+    if (id == AssetId::None || vertexCount == 0 || data.indices.empty() ||
+        vertexCount > kMaxVertices) {
+        TraceLog(LOG_ERROR, "Cannot use mesh \"%s\" with %i vertices", AssetName(id).c_str(),
+                 static_cast<int>(vertexCount));
+        return false;
     }
 
     MeshSlot slot;
+    slot.loaded = true;
     Mesh& mesh = slot.mesh;
     mesh.vertexCount = static_cast<int>(vertexCount);
     mesh.triangleCount = static_cast<int>(data.indices.size() / 3);
@@ -209,17 +236,44 @@ MeshId Renderer::CreateMesh(const MeshData& data) {
     }
 
     UploadMesh(&mesh, false);
-    impl_->meshes.push_back(slot);
-    return static_cast<MeshId>(impl_->meshes.size() - 1);
+    MeshSlot& target = SlotFor(impl_->meshes, id);
+    if (target.loaded) {
+        UnloadMesh(target.mesh);
+    }
+    target = slot;
+    return true;
 }
 
-TextureId Renderer::CreateTexture(ImageData image) {
-    TextureSlot slot;
+void Renderer::SetTexture(AssetId id, ImageData image) {
+    if (id == AssetId::None) {
+        return;
+    }
+    TextureSlot& slot = SlotFor(impl_->textures, id);
+    UnloadTexture(slot.original);
     slot.original = UploadTexture(image);
     slot.source = std::move(image);
-    impl_->textures.push_back(std::move(slot));
+    slot.loaded = true;
     impl_->reducedSize = 0; // Makes the next frame prepare the PS1 versions.
-    return static_cast<TextureId>(impl_->textures.size() - 1);
+}
+
+bool Renderer::HasMesh(AssetId id) const {
+    return FindSlot(impl_->meshes, id) != nullptr;
+}
+
+bool Renderer::HasTexture(AssetId id) const {
+    return FindSlot(impl_->textures, id) != nullptr;
+}
+
+Texture2D Renderer::Impl::TextureFor(AssetId id, bool reduced) const {
+    if (id == AssetId::None) {
+        // raylib's own plain white texture, so only the tint is visible.
+        return {rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    }
+    const TextureSlot* slot = FindSlot(textures, id);
+    if (!slot) {
+        return missingTexture;
+    }
+    return reduced ? slot->reduced : slot->original;
 }
 
 void Renderer::Impl::UpdateReducedTextures(const RenderSettings& settings) {
@@ -228,11 +282,11 @@ void Renderer::Impl::UpdateReducedTextures(const RenderSettings& settings) {
     }
     reducedSize = settings.textureSize;
     reducedColors = settings.textureColors;
-    for (std::size_t i = 1; i < textures.size(); ++i) {
-        TextureSlot& slot = textures[i];
-        if (slot.reduced.id != 0) {
-            UnloadTexture(slot.reduced);
+    for (TextureSlot& slot : textures) {
+        if (!slot.loaded) {
+            continue;
         }
+        UnloadTexture(slot.reduced);
         slot.reduced =
             UploadTexture(ReduceColors(ShrinkImage(slot.source, reducedSize), reducedColors));
     }
@@ -276,48 +330,45 @@ RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
                            static_cast<float>(settings.height) * 0.5f / step};
     SetVec2(uniform.snapGrid, settings.vertexSnapping ? snapGrid : Vec2{});
     SetFloat(uniform.warp, settings.textureWarping ? settings.warpAmount : 0.0f);
-    SetVec2(uniform.fogRange, settings.fog ? Vec2{settings.fogStart, settings.fogEnd} : Vec2{});
-    SetVec3(uniform.skyColor, settings.skyColor);
-    SetVec3(uniform.ambientColor, settings.ambientColor);
+    const Environment& environment = world.environment;
+    SetVec2(uniform.fogRange,
+            settings.fog ? Vec2{environment.fogStart, environment.fogEnd} : Vec2{});
+    SetVec3(uniform.skyColor, environment.skyColor);
+    SetVec3(uniform.ambientColor, environment.ambientColor);
 
     std::vector<ActiveLight> lights;
-    for (auto [entity, transform, light] : world.View<engine::Transform, Light>().each()) {
-        ActiveLight active;
-        active.directional = light.type == Light::Type::Directional;
-        active.color = light.color * light.intensity;
-        active.range = light.range;
-        active.position = transform.position;
-        if (active.directional) {
-            // A directional light shines along its own -Z direction.
-            engine::Transform rotation;
-            rotation.rotation = transform.rotation;
-            active.position = TransformPoint({0.0f, 0.0f, 1.0f}, ToMatrix(rotation));
-        }
-        lights.push_back(active);
+    for (auto [entity, light] : world.View<Light>().each()) {
+        const Matrix4 matrix = world.WorldMatrix(entity);
+        const bool directional = light.type == Light::Type::Directional;
+        lights.push_back({
+            .directional = directional,
+            // A directional light shines along its own -Z direction, so +Z
+            // points towards it.
+            .position = directional ? Normalize(matrix.axes[2]) : matrix.origin,
+            .color = light.color * light.intensity,
+            .range = light.range,
+        });
     }
 
     const float aspect =
         static_cast<float>(scene.texture.width) / static_cast<float>(scene.texture.height);
     const ViewVolume visible(view, aspect, kNearDistance,
-                             settings.fog ? std::min(settings.fogEnd, kFarDistance) : kFarDistance);
+                             settings.fog ? std::min(environment.fogEnd, kFarDistance) : kFarDistance);
 
     RenderStats stats;
     BeginTextureMode(scene);
-    ClearBackground(ToColor(settings.skyColor));
+    ClearBackground(ToColor(environment.skyColor));
     rlSetClipPlanes(kNearDistance, kFarDistance);
     BeginMode3D(camera);
-    for (auto [entity, transform, object] : world.View<engine::Transform, MeshRenderer>().each()) {
-        const auto meshIndex = static_cast<std::size_t>(object.mesh);
-        const auto textureIndex = static_cast<std::size_t>(object.texture);
-        if (meshIndex == 0 || meshIndex >= meshes.size() || textureIndex >= textures.size()) {
+    for (auto [entity, object] : world.View<MeshRenderer>().each()) {
+        const MeshSlot* slot = FindSlot(meshes, object.mesh);
+        if (!slot) {
             continue;
         }
-        const MeshSlot& slot = meshes[meshIndex];
-        const Matrix matrix = ToMatrix(transform);
-        const Vec3 center = TransformPoint(slot.center, matrix);
-        const Vec3& scale = transform.scale;
-        const float radius =
-            slot.radius * std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
+        const Matrix4 matrix = world.WorldMatrix(entity);
+        const Vec3 center = matrix.Point(slot->center);
+        const float radius = slot->radius * std::max({Length(matrix.axes[0]), Length(matrix.axes[1]),
+                                                      Length(matrix.axes[2])});
         if (!visible.Touches(center, radius)) {
             ++stats.skipped;
             continue;
@@ -331,15 +382,10 @@ RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
 
         MaterialMap& map = material.maps[MATERIAL_MAP_DIFFUSE];
         map.color = ToColor(object.tint);
-        if (textureIndex == 0) {
-            map.texture = {rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-        } else {
-            const TextureSlot& texture = textures[textureIndex];
-            map.texture = settings.smallTextures ? texture.reduced : texture.original;
-        }
-        DrawMesh(slot.mesh, material, matrix);
+        map.texture = TextureFor(object.texture, settings.smallTextures);
+        DrawMesh(slot->mesh, material, ToRaylib(matrix));
         ++stats.drawn;
-        stats.triangles += slot.mesh.triangleCount;
+        stats.triangles += slot->mesh.triangleCount;
     }
     EndMode3D();
     EndTextureMode();

@@ -1,8 +1,7 @@
-#include "test_room.h"
+#include "test_assets.h"
 
 #include <algorithm>
 #include <cmath>
-#include <string>
 
 using namespace engine;
 
@@ -140,7 +139,6 @@ constexpr float kHallHeight = 4.0f;
 constexpr float kDoor = 1.5f; // half the width of the corridor
 constexpr float kDoorHeight = 3.0f;
 constexpr float kSegment = 6.0f; // length of one piece of corridor
-constexpr int kSegmentCount = 5;
 
 MeshData HallWalls() {
     MeshData mesh;
@@ -183,83 +181,34 @@ MeshData CorridorWalls() {
 
 } // namespace
 
-void BuildTestRoom(World& world, Renderer& renderer) {
-    const TextureId brick = renderer.CreateTexture(BrickTexture());
-    const TextureId floor = renderer.CreateTexture(FloorTexture());
-    const TextureId ceiling = renderer.CreateTexture(CeilingTexture());
-    const TextureId wood = renderer.CreateTexture(CrateTexture());
+void CreateTestAssets(Renderer& renderer) {
+    renderer.SetTexture(Asset("test/brick"), BrickTexture());
+    renderer.SetTexture(Asset("test/tiles"), FloorTexture());
+    renderer.SetTexture(Asset("test/ceiling"), CeilingTexture());
+    renderer.SetTexture(Asset("test/wood"), CrateTexture());
 
-    const auto place = [&](std::string name, MeshId mesh, TextureId texture, Vec3 position,
-                           Vec3 rotation = {}, Vec3 scale = {1, 1, 1}) {
-        const Entity entity = world.CreateEntity(std::move(name));
-        world.Get<Transform>(entity) = {position, rotation, scale};
-        world.Add(entity, MeshRenderer{.mesh = mesh, .texture = texture});
-        return entity;
-    };
+    renderer.SetMesh(Asset("test/hall_walls"), HallWalls());
+    renderer.SetMesh(Asset("test/hall_floor"), FlatSurface(kHall, kHall, true));
+    renderer.SetMesh(Asset("test/hall_ceiling"), FlatSurface(kHall, kHall, false));
+    renderer.SetMesh(Asset("test/corridor_walls"), CorridorWalls());
+    renderer.SetMesh(Asset("test/corridor_floor"), FlatSurface(kDoor, kSegment * 0.5f, true));
+    renderer.SetMesh(Asset("test/corridor_ceiling"), FlatSurface(kDoor, kSegment * 0.5f, false));
 
-    // The hall.
-    place("Hall walls", renderer.CreateMesh(HallWalls()), brick, {});
-    place("Hall floor", renderer.CreateMesh(FlatSurface(kHall, kHall, true)), floor, {});
-    place("Hall ceiling", renderer.CreateMesh(FlatSurface(kHall, kHall, false)), ceiling,
-          {0, kHallHeight, 0});
-
-    MeshData pillarData;
-    AddBox(pillarData, {0, kHallHeight * 0.5f, 0}, {0.8f, kHallHeight, 0.8f}, 1.0f, 0.5f);
-    DarkenWallEdges(pillarData, kHallHeight);
-    const MeshId pillar = renderer.CreateMesh(pillarData);
-    int number = 1;
-    for (const float x : {-3.6f, 3.6f}) {
-        for (const float z : {-3.6f, 3.6f}) {
-            place("Pillar " + std::to_string(number++), pillar, brick, {x, 0, z});
-        }
-    }
-
-    // Crates. The sandbox game moves "Cube" and "Satellite".
-    MeshData crateData;
-    AddBox(crateData, {}, {1, 1, 1}, 0.5f, 1.0f);
-    const MeshId crate = renderer.CreateMesh(crateData);
-    place("Cube", crate, wood, {0, 1.3f, 0});
-    place("Satellite", crate, wood, {2.2f, 1.3f, 0}, {}, {0.4f, 0.4f, 0.4f});
-    place("Crate 1", crate, wood, {-4.9f, 0.5f, -1.2f}, {0, 12, 0});
-    place("Crate 2", crate, wood, {-5.0f, 0.5f, 0.2f}, {0, -6, 0});
-    place("Crate 3", crate, wood, {-4.9f, 1.5f, -0.6f}, {0, 28, 0});
-    place("Crate 4", crate, wood, {2.6f, 0.4f, -5.1f}, {0, 20, 0}, {0.8f, 0.8f, 0.8f});
-
-    // The corridor, long enough to disappear into the fog.
-    const MeshId corridorWalls = renderer.CreateMesh(CorridorWalls());
-    const MeshId corridorFloor = renderer.CreateMesh(FlatSurface(kDoor, kSegment * 0.5f, true));
-    const MeshId corridorCeiling = renderer.CreateMesh(FlatSurface(kDoor, kSegment * 0.5f, false));
-    for (int i = 0; i < kSegmentCount; ++i) {
-        const float z = -kHall - kSegment * (static_cast<float>(i) + 0.5f);
-        const std::string suffix = " " + std::to_string(i + 1);
-        place("Corridor walls" + suffix, corridorWalls, brick, {0, 0, z});
-        place("Corridor floor" + suffix, corridorFloor, floor, {0, 0, z});
-        place("Corridor ceiling" + suffix, corridorCeiling, ceiling, {0, kDoorHeight, z});
-    }
-    const float corridorEnd = -kHall - kSegment * static_cast<float>(kSegmentCount);
-    MeshData endWall;
-    AddQuad(endWall, {-kDoor, 0, corridorEnd}, {kDoor * 2, 0, 0}, {0, kDoorHeight, 0}, 3, 3,
+    MeshData corridorEnd;
+    AddQuad(corridorEnd, {-kDoor, 0, 0}, {kDoor * 2, 0, 0}, {0, kDoorHeight, 0}, 3, 3,
             {1.5f, 1.5f});
-    place("Corridor end", renderer.CreateMesh(endWall), brick, {});
+    renderer.SetMesh(Asset("test/corridor_end"), corridorEnd);
 
-    // Lamps: a bright box that ignores lighting, with a real light just below.
-    MeshData lampData;
-    AddBox(lampData, {}, {0.7f, 0.12f, 0.35f}, 1.0f, 1.0f);
-    const MeshId lampMesh = renderer.CreateMesh(lampData);
-    const auto placeLamp = [&](const std::string& name, Vec3 position, Vec3 color, float intensity,
-                               float range) {
-        const Entity box = place(name + " lamp", lampMesh, TextureId::None, position);
-        world.Get<MeshRenderer>(box).tint = color;
-        world.Get<MeshRenderer>(box).lit = false;
-        const Entity light = world.CreateEntity(name + " light");
-        world.Get<Transform>(light).position = position - Vec3{0, 0.4f, 0};
-        world.Add(light, Light{.color = color, .intensity = intensity, .range = range});
-    };
-    placeLamp("Hall", {0, 3.93f, 0}, {1.0f, 0.82f, 0.58f}, 2.6f, 11.0f);
-    placeLamp("Corridor green", {0, 2.93f, -11}, {0.55f, 1.0f, 0.62f}, 2.0f, 6.5f);
-    placeLamp("Corridor red", {0, 2.93f, -21}, {1.0f, 0.3f, 0.22f}, 2.4f, 7.0f);
-}
+    MeshData pillar;
+    AddBox(pillar, {0, kHallHeight * 0.5f, 0}, {0.8f, kHallHeight, 0.8f}, 1.0f, 0.5f);
+    DarkenWallEdges(pillar, kHallHeight);
+    renderer.SetMesh(Asset("test/pillar"), pillar);
 
-CameraView TestRoomCamera() {
-    return {.position = {2.4f, 1.8f, 5.3f}, .yaw = 20.0f, .pitch = -6.0f};
+    MeshData crate;
+    AddBox(crate, {}, {1, 1, 1}, 0.5f, 1.0f);
+    renderer.SetMesh(Asset("test/crate"), crate);
+
+    MeshData lamp;
+    AddBox(lamp, {}, {0.7f, 0.12f, 0.35f}, 1.0f, 1.0f);
+    renderer.SetMesh(Asset("test/lamp"), lamp);
 }

@@ -4,7 +4,8 @@
 
 // A tiny game that proves separately built code can change the editor's world.
 //
-// Try it: change kSpinSpeed, build again, then press Reload in the editor.
+// Try it: change kSpinSpeed, build again, then press Reload and Play in
+// the editor.
 class SandboxGame : public engine::Game {
 public:
     void OnStart(engine::World& world) override {

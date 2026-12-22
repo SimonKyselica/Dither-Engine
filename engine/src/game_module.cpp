@@ -1,5 +1,7 @@
 #include "engine/game_module.h"
 
+#include "engine/path_text.h"
+
 #include <system_error>
 
 #if defined(_WIN32)
@@ -83,7 +85,7 @@ bool GameModule::Load(const fs::path& library, std::string& error) {
     source_ = library;
     sourceTime_ = fs::last_write_time(library, code);
     if (code) {
-        error = "Cannot find game library: " + library.string();
+        error = "Cannot find game library: " + PathText(library);
         return false;
     }
 

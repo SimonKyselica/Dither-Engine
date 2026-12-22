@@ -2,6 +2,9 @@
 function(engine_configure_target target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+        # Do not warn about standard functions that Microsoft would replace with
+        # its own versions, which exist only on Windows.
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()

@@ -22,6 +22,10 @@ FetchContent_Declare(doctest
     URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
     URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
     SYSTEM)
+FetchContent_Declare(json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    SYSTEM)
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.7-docking.tar.gz
     URL_HASH SHA256=2c58e28c957497eba0ed01c48a0bc5f118ec5f10a1c3721ba9436253a623bd72)
@@ -35,7 +39,7 @@ set(BUILD_SHARED_LIBS ON)
 FetchContent_MakeAvailable(raylib)
 set(BUILD_SHARED_LIBS OFF)
 
-FetchContent_MakeAvailable(entt doctest imgui rlimgui)
+FetchContent_MakeAvailable(entt doctest json imgui rlimgui)
 
 # ImGui and rlImGui have no CMake files of their own. Only the editor uses them.
 add_library(imgui STATIC
@@ -43,7 +47,9 @@ add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
     ${rlimgui_SOURCE_DIR}/rlImGui.cpp)
-target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${rlimgui_SOURCE_DIR})
+target_include_directories(imgui SYSTEM PUBLIC
+    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp ${rlimgui_SOURCE_DIR})
 target_compile_definitions(imgui PUBLIC NO_FONT_AWESOME)
 target_link_libraries(imgui PUBLIC raylib)

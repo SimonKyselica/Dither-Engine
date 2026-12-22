@@ -32,10 +32,16 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    // Copies data to the graphics card. CreateMesh returns MeshId::None if the
-    // mesh is empty or has more than 65,536 vertices.
-    ENGINE_API MeshId CreateMesh(const MeshData& data);
-    ENGINE_API TextureId CreateTexture(ImageData image);
+    // Copies data to the graphics card under the given name, replacing what had
+    // that name before. SetMesh returns false if the mesh is empty or has more
+    // than 65,536 vertices.
+    //
+    // Objects with a mesh that is not loaded are not drawn. A texture that is
+    // not loaded shows up as a pink and black pattern.
+    ENGINE_API bool SetMesh(AssetId id, const MeshData& data);
+    ENGINE_API void SetTexture(AssetId id, ImageData image);
+    ENGINE_API bool HasMesh(AssetId id) const;
+    ENGINE_API bool HasTexture(AssetId id) const;
 
     // The display size is used only when lowResolution is off.
     ENGINE_API RenderStats Render(World& world, const CameraView& camera,

@@ -99,26 +99,23 @@ void DrawLookPanel(RenderSettings& settings) {
     Effect("Texture warping", settings.textureWarping,
            "Bends textures on surfaces that lead away from the camera.",
            [&] { ImGui::SliderFloat("Amount", &settings.warpAmount, 0.0f, 1.0f, "%.2f"); });
-    Effect("15-bit colour", settings.colorReduction,
+    Effect("15-bit color", settings.colorReduction,
            "Uses 32 levels of red, green and blue instead of 256.", NoDetails);
     ImGui::BeginDisabled(!settings.colorReduction);
     Effect("Dithering", settings.dithering,
-           "Hides colour steps with a fine pixel pattern. Needs 15-bit colour.", NoDetails);
+           "Hides color steps with a fine pixel pattern. Needs 15-bit color.", NoDetails);
     ImGui::EndDisabled();
-    Effect("Small textures", settings.smallTextures, "Shrinks textures and limits their colours.",
+    Effect("Small textures", settings.smallTextures, "Shrinks textures and limits their colors.",
            [&] {
                NumberCombo("Max size", settings.textureSize, std::array{32, 64, 128, 256});
-               NumberCombo("Colours", settings.textureColors, std::array{4, 16, 256});
+               NumberCombo("Colors", settings.textureColors, std::array{4, 16, 256});
            });
     Effect("Lighting", settings.lighting,
-           "Works out light per triangle corner. Off means full brightness.",
-           [&] { ImGui::ColorEdit3("Ambient", &settings.ambientColor.x); });
+           "Works out light per triangle corner. Off means full brightness.", NoDetails);
     Effect("Fog", settings.fog,
-           "Fades distant things into the sky colour and does not draw what is beyond.", [&] {
-               ImGui::DragFloatRange2("Range", &settings.fogStart, &settings.fogEnd, 0.1f, 0.0f,
-                                      200.0f, "%.1f");
-           });
-    ImGui::ColorEdit3("Sky", &settings.skyColor.x);
+           "Fades distant things into the sky color and does not draw what is beyond. "
+           "The Environment panel sets the distances.",
+           NoDetails);
 
     ImGui::PopItemWidth();
     ImGui::End();

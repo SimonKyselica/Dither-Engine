@@ -11,12 +11,14 @@ add_executable(engine_tests
     main.cpp
     game_module_tests.cpp
     image_tests.cpp
+    scene_file_tests.cpp
     scene_math_tests.cpp
     world_tests.cpp)
 # Lets the tests reach a few small headers that games cannot use.
 target_include_directories(engine_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_link_libraries(engine_tests PRIVATE engine doctest::doctest)
 target_compile_definitions(engine_tests PRIVATE
+    SANDBOX_SCENE="${PROJECT_SOURCE_DIR}/projects/sandbox/scenes/test_room.scene"
     TEST_GAME_V1="$<TARGET_FILE:test_game_v1>"
     TEST_GAME_V2="$<TARGET_FILE:test_game_v2>"
     TEST_NOT_A_GAME="$<TARGET_FILE:test_not_a_game>"

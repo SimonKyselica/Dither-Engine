@@ -1,0 +1,112 @@
+#include "engine/component_types.h"
+
+#include <algorithm>
+#include <type_traits>
+#include <utility>
+
+namespace engine {
+namespace {
+
+struct FieldOptions {
+    float dragSpeed = 0.05f;
+    float minimum = 0.0f;
+    float maximum = 0.0f;
+    std::vector<std::string> choices;
+};
+
+// Describes one field. `member` is a pointer to member, such as &Light::range:
+// it says which field to use, for any object of that type.
+template <typename Object, typename Member>
+Field Describe(std::string name, FieldKind kind, Member Object::*member,
+               FieldOptions options = {}) {
+    // An enum is kept as a plain int inside a FieldValue.
+    using Stored = std::conditional_t<std::is_same_v<Member, AssetId> || !std::is_enum_v<Member>,
+                                      Member, int>;
+    return {
+        .name = std::move(name),
+        .kind = kind,
+        .get = [member](const void* object) -> FieldValue {
+            return static_cast<Stored>(static_cast<const Object*>(object)->*member);
+        },
+        .set =
+            [member](void* object, const FieldValue& value) {
+                static_cast<Object*>(object)->*member = static_cast<Member>(std::get<Stored>(value));
+            },
+        .choices = std::move(options.choices),
+        .dragSpeed = options.dragSpeed,
+        .minimum = options.minimum,
+        .maximum = options.maximum,
+    };
+}
+
+template <Component T>
+ComponentType DescribeComponent(std::string name, std::vector<Field> fields) {
+    return {
+        .name = std::move(name),
+        .fields = std::move(fields),
+        .find = [](World& world, Entity entity) -> void* { return world.TryGet<T>(entity); },
+        .add = [](World& world, Entity entity) -> void* { return &world.Add<T>(entity); },
+        .remove = [](World& world, Entity entity) { world.Remove<T>(entity); },
+    };
+}
+
+std::vector<ComponentType> DescribeAll() {
+    std::vector<ComponentType> types;
+    types.push_back(DescribeComponent<Transform>(
+        "Transform", {
+                         Describe("position", FieldKind::Vector, &Transform::position),
+                         Describe("rotation", FieldKind::Vector, &Transform::rotation,
+                                  {.dragSpeed = 1.0f}),
+                         Describe("scale", FieldKind::Vector, &Transform::scale),
+                     }));
+    types.back().removable = false;
+
+    types.push_back(DescribeComponent<MeshRenderer>(
+        "MeshRenderer", {
+                            Describe("mesh", FieldKind::Mesh, &MeshRenderer::mesh),
+                            Describe("texture", FieldKind::Texture, &MeshRenderer::texture),
+                            Describe("tint", FieldKind::Color, &MeshRenderer::tint),
+                            Describe("lit", FieldKind::Bool, &MeshRenderer::lit),
+                        }));
+
+    types.push_back(DescribeComponent<Light>(
+        "Light",
+        {
+            // Same order as the enum.
+            Describe("type", FieldKind::Choice, &Light::type, {.choices = {"Point", "Directional"}}),
+            Describe("color", FieldKind::Color, &Light::color),
+            Describe("intensity", FieldKind::Float, &Light::intensity,
+                     {.dragSpeed = 0.02f, .minimum = 0.0f, .maximum = 100.0f}),
+            Describe("range", FieldKind::Float, &Light::range,
+                     {.minimum = 0.01f, .maximum = 1000.0f}),
+        }));
+    return types;
+}
+
+} // namespace
+
+const std::vector<ComponentType>& ComponentTypes() {
+    static const std::vector<ComponentType> types = DescribeAll();
+    return types;
+}
+
+const ComponentType* FindComponentType(std::string_view name) {
+    const auto& types = ComponentTypes();
+    const auto found = std::find_if(types.begin(), types.end(),
+                                    [name](const auto& type) { return type.name == name; });
+    return found != types.end() ? &*found : nullptr;
+}
+
+const std::vector<Field>& EnvironmentFields() {
+    static const std::vector<Field> fields = {
+        Describe("skyColor", FieldKind::Color, &Environment::skyColor),
+        Describe("ambientColor", FieldKind::Color, &Environment::ambientColor),
+        Describe("fogStart", FieldKind::Float, &Environment::fogStart,
+                 {.dragSpeed = 0.1f, .minimum = 0.0f, .maximum = 1000.0f}),
+        Describe("fogEnd", FieldKind::Float, &Environment::fogEnd,
+                 {.dragSpeed = 0.1f, .minimum = 0.0f, .maximum = 1000.0f}),
+    };
+    return fields;
+}
+
+} // namespace engine

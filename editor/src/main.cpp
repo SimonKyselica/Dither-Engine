@@ -1,21 +1,21 @@
-// Milestone 1 editor: shows a test room in the PS1 style and runs a game
-// library. The real editor panels arrive in milestone 3.
+// The editor's window: options, menu bar, panel layout and main loop.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
-#include "engine/game_module.h"
-#include "engine/renderer.h"
-#include "engine/world.h"
+#include "engine/path_text.h"
 
-#include "fly_camera.h"
+#include "editor.h"
+#include "hierarchy_panel.h"
+#include "inspector_panel.h"
 #include "look_panel.h"
-#include "test_room.h"
+#include "test_assets.h"
 
 #include "imgui.h"
 #include "imgui_internal.h" // DockBuilder, used for the default panel layout
@@ -29,27 +29,14 @@ namespace {
 
 struct Options {
     fs::path gameLibrary;
+    fs::path scene = DEFAULT_SCENE;
     // For automatic checks: quit after this many frames, optionally saving a
     // picture of the last one.
     int frameLimit = 0;
     std::string screenshot;
     bool effects = true;
-    engine::CameraView camera = TestRoomCamera();
-};
-
-struct Editor {
-    engine::World world;
-    // Declared after the world, so it is destroyed first.
-    engine::GameModule module;
-    engine::Renderer renderer;
-    engine::RenderSettings look;
-    engine::RenderStats stats;
-    FlyCamera camera{TestRoomCamera()};
-    bool sceneHovered = false;
-    engine::Entity selected = engine::kNoEntity;
-    fs::path gameLibrary;
-    std::string gameError;
-    bool runGame = true;
+    bool play = false;
+    std::optional<engine::CameraView> camera;
 };
 
 bool ParseOptions(int argc, char** argv, Options& options) {
@@ -65,27 +52,24 @@ bool ParseOptions(int argc, char** argv, Options& options) {
             options.screenshot = value;
         } else if (value && name == "--effects") {
             options.effects = std::string_view(value) != "off";
-        } else if (value && name == "--camera" &&
-                   std::sscanf(value, "%f,%f,%f,%f,%f", &options.camera.position.x,
-                               &options.camera.position.y, &options.camera.position.z,
-                               &options.camera.yaw, &options.camera.pitch) == 5) {
-            // sscanf has already stored the numbers.
+        } else if (value && name == "--scene") {
+            options.scene = value;
+        } else if (value && name == "--play") {
+            options.play = std::string_view(value) != "off";
+        } else if (engine::CameraView view;
+                   value && name == "--camera" &&
+                   std::sscanf(value, "%f,%f,%f,%f,%f", &view.position.x, &view.position.y,
+                               &view.position.z, &view.yaw, &view.pitch) == 5) {
+            options.camera = view;
         } else {
-            std::fprintf(stderr, "Usage: editor [--game <library>] [--frames <count>] "
-                                 "[--screenshot <file.png>] [--effects on|off] "
-                                 "[--camera x,y,z,yaw,pitch]\n");
+            std::fprintf(stderr,
+                         "Usage: editor [--scene <file>] [--game <library>] [--play on|off]\n"
+                         "              [--effects on|off] [--camera x,y,z,yaw,pitch]\n"
+                         "              [--frames <count>] [--screenshot <file.png>]\n");
             return false;
         }
     }
     return true;
-}
-
-void LoadGame(Editor& editor) {
-    if (editor.module.Load(editor.gameLibrary, editor.gameError)) {
-        editor.module.GetGame()->OnStart(editor.world);
-    } else {
-        TraceLog(LOG_ERROR, "%s", editor.gameError.c_str());
-    }
 }
 
 // Places the panels the first time. After that, ImGui remembers the user's own
@@ -93,7 +77,7 @@ void LoadGame(Editor& editor) {
 void DrawDockSpace() {
     // Change this name when the default layout changes. Otherwise ImGui keeps
     // using the layout it saved earlier, and new panels float around loose.
-    const ImGuiID dockSpace = ImGui::GetID("MainDockSpace2");
+    const ImGuiID dockSpace = ImGui::GetID("MainDockSpace3");
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     if (!ImGui::DockBuilderGetNode(dockSpace)) {
         ImGui::DockBuilderAddNode(dockSpace, ImGuiDockNodeFlags_DockSpace);
@@ -104,11 +88,12 @@ void DrawDockSpace() {
         ImGuiID right =
             ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.3f, nullptr, &center);
         const ImGuiID rightBottom =
-            ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.68f, nullptr, &right);
+            ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.52f, nullptr, &right);
         const ImGuiID bottom =
             ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.18f, nullptr, &center);
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Environment", rightBottom);
         ImGui::DockBuilderDockWindow("PS1 look", rightBottom);
         ImGui::DockBuilderDockWindow("Game code", bottom);
         ImGui::DockBuilderDockWindow("Scene", center);
@@ -117,50 +102,45 @@ void DrawDockSpace() {
     ImGui::DockSpaceOverViewport(dockSpace, viewport);
 }
 
-void DrawHierarchyPanel(Editor& editor) {
-    ImGui::Begin("Hierarchy");
-    for (auto [entity, name] : editor.world.View<engine::Name>().each()) {
-        // Two entities may share a name, so give ImGui the unique ID as well.
-        ImGui::PushID(static_cast<int>(entity));
-        if (ImGui::Selectable(name.value.c_str(), entity == editor.selected)) {
-            editor.selected = entity;
-        }
-        ImGui::PopID();
-    }
-    ImGui::End();
-}
+void DrawMenuBar(Editor& editor) {
+    // ImGui turns Ctrl into Cmd on a Mac.
+    constexpr ImGuiKeyChord kSave = ImGuiMod_Ctrl | ImGuiKey_S;
+    constexpr ImGuiKeyChord kPlay = ImGuiMod_Ctrl | ImGuiKey_P;
+    bool save = ImGui::Shortcut(kSave, ImGuiInputFlags_RouteGlobal);
+    bool toggle = ImGui::Shortcut(kPlay, ImGuiInputFlags_RouteGlobal);
 
-void DrawInspectorPanel(Editor& editor) {
-    ImGui::Begin("Inspector");
-    if (editor.world.IsValid(editor.selected)) {
-        auto& transform = editor.world.Get<engine::Transform>(editor.selected);
-        ImGui::SeparatorText(editor.world.Get<engine::Name>(editor.selected).value.c_str());
-        ImGui::DragFloat3("Position", &transform.position.x, 0.05f);
-        ImGui::DragFloat3("Rotation", &transform.rotation.x, 1.0f);
-        ImGui::DragFloat3("Scale", &transform.scale.x, 0.05f);
-        if (auto* object = editor.world.TryGet<engine::MeshRenderer>(editor.selected)) {
-            ImGui::ColorEdit3("Tint", &object->tint.x);
-            ImGui::Checkbox("Lit", &object->lit);
-        }
-        if (auto* light = editor.world.TryGet<engine::Light>(editor.selected)) {
-            ImGui::ColorEdit3("Colour", &light->color.x);
-            ImGui::DragFloat("Intensity", &light->intensity, 0.02f, 0.0f, 20.0f);
-            ImGui::DragFloat("Range", &light->range, 0.05f, 0.1f, 100.0f);
-        }
-    } else {
-        ImGui::TextDisabled("Select an entity in the Hierarchy.");
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
     }
-    ImGui::End();
+    if (ImGui::BeginMenu("File")) {
+        save |= ImGui::MenuItem("Save scene", ImGui::GetKeyChordName(kSave), false, !editor.playing);
+        if (ImGui::MenuItem("Go back to the saved scene")) {
+            OpenScene(editor);
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::BeginDisabled(!editor.module.GetGame());
+    toggle |= ImGui::MenuItem(editor.playing ? "Stop" : "Play", ImGui::GetKeyChordName(kPlay));
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    ImGui::TextDisabled("%s", editor.playing ? "Playing. Changes are undone when you press Stop."
+                                             : editor.message.c_str());
+    ImGui::EndMainMenuBar();
+
+    if (save) {
+        SaveScene(editor);
+    }
+    if (toggle) {
+        editor.playing ? StopPlaying(editor) : StartPlaying(editor);
+    }
 }
 
 void DrawGameCodePanel(Editor& editor) {
     ImGui::Begin("Game code");
     if (ImGui::Button("Reload")) {
+        StopPlaying(editor);
         LoadGame(editor);
     }
-    ImGui::SameLine();
-    ImGui::Checkbox("Run", &editor.runGame);
-
     if (!editor.gameError.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
         ImGui::TextWrapped("%s", editor.gameError.c_str());
@@ -168,7 +148,7 @@ void DrawGameCodePanel(Editor& editor) {
     } else if (editor.module.HasNewBuild()) {
         ImGui::TextUnformatted("A new build is ready. Press Reload to use it.");
     } else {
-        ImGui::Text("Loaded: %s", editor.gameLibrary.filename().string().c_str());
+        ImGui::Text("Loaded: %s", engine::PathText(editor.gameLibrary.filename()).c_str());
     }
     ImGui::End();
 }
@@ -233,7 +213,7 @@ int main(int argc, char** argv) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     const std::string layoutFile =
-        (fs::path(GetApplicationDirectory()) / "editor-layout.ini").string();
+        engine::PathText(fs::path(GetApplicationDirectory()) / "editor-layout.ini");
     // Automatic checks always use the default layout.
     io.IniFilename = options.frameLimit > 0 ? nullptr : layoutFile.c_str();
 
@@ -241,14 +221,21 @@ int main(int argc, char** argv) {
     {
         Editor editor;
         editor.gameLibrary = options.gameLibrary;
-        editor.camera.SetView(options.camera);
+        editor.sceneFile = options.scene;
+        if (options.camera) {
+            editor.camera.SetView(*options.camera);
+        }
         SetAllEffects(editor.look, options.effects);
-        BuildTestRoom(editor.world, editor.renderer);
+        CreateTestAssets(editor.renderer);
+        const bool opened = OpenScene(editor);
         editor.selected = editor.world.Find("Cube");
         LoadGame(editor);
+        if (options.play) {
+            StartPlaying(editor);
+        }
 
         for (int frame = 1; !WindowShouldClose(); ++frame) {
-            if (editor.runGame && editor.module.GetGame()) {
+            if (editor.playing) {
                 editor.module.GetGame()->OnUpdate(editor.world, GetFrameTime());
             }
 
@@ -257,9 +244,11 @@ int main(int argc, char** argv) {
             BeginDrawing();
             ClearBackground(BLACK);
             rlImGuiBegin();
+            DrawMenuBar(editor);
             DrawDockSpace();
             DrawHierarchyPanel(editor);
             DrawInspectorPanel(editor);
+            DrawEnvironmentPanel(editor);
             DrawGameCodePanel(editor);
             DrawLookPanel(editor.look);
             DrawScenePanel(editor);
@@ -277,7 +266,7 @@ int main(int argc, char** argv) {
                 break;
             }
         }
-        exitCode = editor.gameError.empty() ? 0 : 1;
+        exitCode = opened && editor.gameError.empty() ? 0 : 1;
     }
 
     rlImGuiShutdown();

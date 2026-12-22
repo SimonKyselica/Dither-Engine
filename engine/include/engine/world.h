@@ -3,11 +3,14 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <entt/entt.hpp>
 
 #include "engine/api.h"
 #include "engine/components.h"
+#include "engine/environment.h"
+#include "engine/matrix.h"
 
 namespace engine {
 
@@ -15,7 +18,7 @@ namespace engine {
 using Entity = entt::entity;
 inline constexpr Entity kNoEntity = entt::null;
 
-// Holds all entities and their components.
+// Holds all entities of a scene, their components and their parents.
 //
 // ENGINE_API is on each function and not on the whole class, because exporting
 // the class would make Windows export the EnTT code inside it too.
@@ -26,14 +29,40 @@ public:
     World(const World&) = delete;
     World& operator=(const World&) = delete;
 
+    Environment environment;
+
     // New entities always get a Name and a Transform.
-    ENGINE_API Entity CreateEntity(std::string name);
+    ENGINE_API Entity CreateEntity(std::string name, Entity parent = kNoEntity);
+
+    // Also destroys everything below the entity. Do not call this while looping
+    // over a View; collect the entities first.
     ENGINE_API void DestroyEntity(Entity entity);
+
+    // Destroys all entities and resets the environment.
+    ENGINE_API void Clear();
 
     // Returns the first entity with this name, or kNoEntity.
     ENGINE_API Entity Find(std::string_view name) const;
 
     bool IsValid(Entity entity) const { return registry_.valid(entity); }
+
+    // --- Parents and children. A child moves, turns and scales with its parent.
+
+    // Moves the entity below a new parent, or to the top level for kNoEntity.
+    // Its Transform keeps its numbers, which now count from the new parent.
+    // Returns false if the parent is the entity itself or something below it.
+    ENGINE_API bool SetParent(Entity entity, Entity parent);
+
+    ENGINE_API Entity Parent(Entity entity) const;
+    ENGINE_API const std::vector<Entity>& Children(Entity entity) const;
+
+    // The entities without a parent, in the order they were added.
+    const std::vector<Entity>& Roots() const { return roots_; }
+
+    // Where the entity is in the world, with all its parents included.
+    ENGINE_API Matrix4 WorldMatrix(Entity entity) const;
+
+    // --- Components.
 
     template <Component T>
     T& Get(Entity entity) {
@@ -42,7 +71,7 @@ public:
 
     // Adds a component, or replaces it if the entity already has one.
     template <Component T>
-    T& Add(Entity entity, T component) {
+    T& Add(Entity entity, T component = {}) {
         return registry_.emplace_or_replace<T>(entity, std::move(component));
     }
 
@@ -50,6 +79,11 @@ public:
     template <Component T>
     T* TryGet(Entity entity) {
         return registry_.try_get<T>(entity);
+    }
+
+    template <Component T>
+    void Remove(Entity entity) {
+        registry_.remove<T>(entity);
     }
 
     // All entities that have every listed component:
@@ -60,7 +94,15 @@ public:
     }
 
 private:
+    struct Family {
+        Entity parent = kNoEntity;
+        std::vector<Entity> children;
+    };
+
+    std::vector<Entity>& SiblingsBelow(Entity parent);
+
     entt::registry registry_;
+    std::vector<Entity> roots_;
 };
 
 } // namespace engine
