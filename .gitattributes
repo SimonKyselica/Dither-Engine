@@ -3,3 +3,8 @@
 *.glb binary
 *.wav binary
 *.ogg binary
+*.blend binary
+*.bin binary
+*.jpg binary
+*.tga binary
+*.bmp binary

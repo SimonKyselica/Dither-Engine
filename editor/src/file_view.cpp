@@ -40,8 +40,8 @@ void DrawPicture(Editor& editor, AssetId picture) {
     ImGui::Image(static_cast<ImTextureID>(info.handle), {width * scale, height * scale});
     ImGui::TextDisabled("%d x %d pixels", info.width, info.height);
     if (editor.look.smallTextures) {
-        ImGui::TextDisabled("Shown as in the game, at most %d pixels and %d colours.",
-                            editor.look.textureSize, editor.look.textureColors);
+        ImGui::TextWrapped("Shown as in the game, with at most %d pixels and %d colours.",
+                           editor.look.textureSize, editor.look.textureColors);
     }
 }
 

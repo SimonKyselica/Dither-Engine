@@ -55,6 +55,34 @@ The player sees the scene through the first object with a **Camera**. The **Envi
 
 Scenes are in `projects/sandbox/scenes`. Double-click one in the Project panel to open it. They are plain text, so Git shows exactly what changed.
 
+## Bring in models and pictures
+
+Drop a `.glb`, `.gltf` or `.obj` file on the editor's window. It is copied into the project together with its pictures. Then drag it from the Project panel into the Scene. Pictures can be `.png`, `.jpg`, `.tga` or `.bmp`.
+
+When you save one of these files again, the editor updates the scene within about a second. Whatever you moved, coloured or added in the scene stays.
+
+**From Blender:** use File > Export > glTF 2.0 (.glb), and save into the project's `models` folder. To skip that step from then on, install the add-on:
+
+1. In Blender, open Edit > Preferences > Add-ons, click the arrow in the corner, choose **Install from Disk** and pick `tools/epsx_blender.py`.
+2. Open your `.blend` file, for example `projects/sandbox/models/hall.blend`, and turn on **Export on save** in Properties > Scene > EPSX. The files of the sandbox already have it on.
+3. Now every save in Blender also updates the editor.
+
+One unit in Blender is one unit here. Materials keep their base colour, picture, transparency and glow (Emission), and colours painted on the corners work too. To see a surface from one side only, turn on Backface Culling in Blender's material settings.
+
+## Materials
+
+Drop a picture on an object to use it as it is. For more, select the object and click **New material** in the Inspector. A material can be solid, have holes (Cutout), be see-through (Glass) or add light (Glow), and it can be visible from both sides. Several objects can share one material file.
+
+## Prefabs
+
+A prefab is an object saved in a file of its own, to use it many times. Drag an object from the Hierarchy into the Project panel to make one, and drag it back into the Scene for every copy.
+
+- Copies are blue in the Hierarchy. Values that differ from the file are orange in the Inspector, and a right-click on them brings the value of the file back.
+- **Apply** saves the changes of one copy in the file, so all copies get them. **Reset** throws the changes away. **Unpack** makes a copy independent.
+- In code: `engine::AddPrefab(world, engine::Asset("prefabs/lamp.prefab"))`.
+
+Models work in the same way, except that only Blender can change their file.
+
 ## Try changing game code
 
 1. Start the editor and leave it open.
@@ -68,9 +96,10 @@ Scenes are in `projects/sandbox/scenes`. Double-click one in the Project panel t
 
 | Folder | What is in it |
 |---|---|
-| `engine` | The shared library with the world, scene files, renderer and game code loader |
+| `engine` | The shared library with the world, scene files, model import, renderer and game code loader |
 | `editor` | The editor program |
-| `projects/sandbox` | A tiny sample game and its scene |
+| `projects/sandbox` | A tiny sample game with its scene, models and pictures |
+| `tools` | The Blender add-on |
 | `tests` | Automatic tests |
 | `cmake` | Library versions and shared build settings |
 

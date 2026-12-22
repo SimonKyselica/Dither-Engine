@@ -2,7 +2,7 @@
 
 Written 22 December 2026.
 
-**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestone 3 is built and works on the Mac; its editor still has to be tried on Windows.
+**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3 and 4 are built and work on the Mac; the editor still has to be tried on Windows.
 
 ## Goal
 
