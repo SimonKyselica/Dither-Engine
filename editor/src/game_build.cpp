@@ -161,6 +161,8 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
     // C:\game\scripts\Door.cpp(12,5): error C2065: 'spede': undeclared identifier [C:\...]
     static const std::regex visualStudio(
         R"(^\s*(?:\d+>)?\s*(.+?)\((\d+)((?:,\d+)*)\)\s*:\s+(fatal error|error|warning|note|message)\s*(?:([A-Z]+\d+)\s*)?:\s*(.*?)(?:\s+\[[^\]]*\])?$)");
+    // C:\game\scripts\Door.cpp(31,1):  (what it says there follows on the next line)
+    static const std::regex position(R"(^\s*(.+?)\((\d+)(?:,\d+)*\):\s*$)");
     // Door.obj : error LNK2019: unresolved external symbol ... [C:\...]
     static const std::regex tool(
         R"(^\s*(?:\d+>)?\s*(.*?)\s*:\s+(?:fatal )?error ([A-Z]+\d+)\s*:\s*(.*?)(?:\s+\[[^\]]*\])?$)");
@@ -219,17 +221,19 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
             } else if (std::regex_match(line, match, visualStudio)) {
                 // Long messages are cut into lines, all with the same position:
                 // "cannot convert", "with", "[", "Member=double", "]".
-                const std::string position =
+                const std::string current =
                     match[1].str() + match[2].str() + match[3].str() + match[5].str();
                 const std::string text = match[6];
-                if (match[3].length() > 0 && position == lastPosition) {
+                if (match[3].length() > 0 && current == lastPosition) {
                     if (lastWasAdded && !messages.back().text.ends_with(text)) {
                         messages.back().text += " " + text;
                     }
                     continue;
                 }
-                lastPosition = position;
+                lastPosition = current;
                 lastWasAdded = addFromCompiler({PathFromText(match[1]), match[2]}, match[4], text);
+            } else if (std::regex_match(line, match, position)) {
+                addFromCompiler({PathFromText(match[1]), match[2]}, "note", "");
             } else if (std::regex_match(line, match, undefined)) {
                 add({LogLevel::Error, match[1].str() + " is used, but its code does not exist.", {}});
             } else if (std::regex_match(line, match, tool)) {

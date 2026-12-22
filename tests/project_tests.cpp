@@ -361,6 +361,18 @@ TEST_CASE("messages of the compilers are easy to read") {
     CHECK(messages[0].text ==
           "scripts/Door.cpp, line 31: static_assert failed: 'only numbers'");
 
+    // The same from newer versions of Visual Studio, which write it as a tree.
+    messages = Read({"D:\\engine\\script.h(112,19): error C2338: static assertion failed: "
+                     "'only numbers' [C:\\a.vcxproj]",
+                     "  (compiling source file '../../scripts/Door.cpp')",
+                     "      D:\\engine\\script.h(112,19):",
+                     "      the template instantiation context (the oldest one first) is",
+                     "          /games/house/scripts/Door.cpp(6,1):",
+                     "          see reference to function template instantiation"});
+    REQUIRE(messages.size() == 1);
+    CHECK(messages[0].text == "scripts/Door.cpp, line 6: static assertion failed: 'only numbers'");
+    CHECK(messages[0].file == "/games/house/scripts/Door.cpp");
+
     // Something unknown still gives an explanation.
     messages = Read({"Killed: 9"});
     REQUIRE(messages.size() == 1);

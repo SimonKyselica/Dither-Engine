@@ -4,6 +4,11 @@
 # Usage: show-failed-tests.sh <build folder>
 log="$1/Testing/Temporary/LastTest.log"
 [ -f "$log" ] || exit 0
-# %0A is a new line inside one of GitHub's messages.
-text=$(tr -d '\r' < "$log" | tail -c 12000 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
-echo "::error title=Failed tests::$text"
+
+# GitHub cuts long messages, so there are two: a list of all failures, and the log
+# from the first failure on. %0A is a new line inside a message.
+show() {
+    echo "::error title=$1::$(tr -d '\r' | head -c 3500 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+}
+grep -E "ERROR: |test cases:|^Test (Passed|Failed)" "$log" | show "Failed tests"
+grep -A 1000 -m 1 "^TEST CASE:" "$log" | show "Details"
