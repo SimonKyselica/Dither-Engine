@@ -29,7 +29,7 @@ fs::path BuildFolder(const fs::path& project) {
 
 // These two are empty or short files that only the editor reads.
 fs::path ConfiguredFile(const fs::path& project) {
-    return BuildFolder(project) / "configured.txt"; // the CMake command that was used
+    return BuildFolder(project) / "configured.txt"; // what CMake knows about the project
 }
 fs::path BuiltFile(const fs::path& project) {
     return BuildFolder(project) / ("built-" BUILD_CONFIG ".txt"); // its time is what matters
@@ -56,6 +56,27 @@ std::vector<std::string> ConfigureCommand(const fs::path& project) {
     add("-DCMAKE_MAKE_PROGRAM=", BUILD_MAKE_PROGRAM);
     add("-DCMAKE_CXX_COMPILER=", BUILD_COMPILER);
     return command;
+}
+
+// The names of all scripts, and the text of CMakeLists.txt. Visual Studio reads its
+// list of files before CMake can update it. So when this changes, CMake has to run
+// before the build and not as a part of it.
+std::string CodeList(const fs::path& project) {
+    std::vector<std::string> names;
+    std::error_code error;
+    fs::recursive_directory_iterator entry(project / "scripts", error);
+    for (const fs::recursive_directory_iterator end; !error && entry != end;
+         entry.increment(error)) {
+        if (entry->path().extension() == ".cpp") {
+            names.push_back(engine::GenericPathText(entry->path().lexically_relative(project)));
+        }
+    }
+    std::sort(names.begin(), names.end());
+    std::string text;
+    for (const std::string& name : names) {
+        text += name + "\n";
+    }
+    return text + engine::ReadWholeFile(project / "CMakeLists.txt").value_or("");
 }
 
 std::string OneText(const std::vector<std::string>& lines) {
@@ -104,6 +125,24 @@ bool IsInside(const fs::path& file, const fs::path& folder) {
     return !relative.empty() && *relative.begin() != "..";
 }
 
+// The script that a compiler means. Windows can write one path in several ways, for
+// example with short names such as SIMON~1, or without accents.
+fs::path FindInProject(const fs::path& file, const fs::path& project) {
+    if (IsInside(file, project)) {
+        return file;
+    }
+    fs::path script;
+    for (const fs::path& part : file) {
+        if (part == "scripts") {
+            script = project / part;
+        } else if (!script.empty()) {
+            script /= part;
+        }
+    }
+    std::error_code ignored;
+    return !script.empty() && fs::is_regular_file(script, ignored) ? script : file;
+}
+
 // "scripts/Door.cpp, line 12"
 std::string Describe(const Place& place, const fs::path& project) {
     const fs::path file = IsInside(place.file, project)
@@ -121,7 +160,7 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
     static const std::regex clang(R"(^(.+?):(\d+):(?:\d+:)? (fatal error|error|warning|note): (.*)$)");
     // C:\game\scripts\Door.cpp(12,5): error C2065: 'spede': undeclared identifier [C:\...]
     static const std::regex visualStudio(
-        R"(^\s*(?:\d+>)?\s*(.+?)\((\d+)(?:,\d+)*\)\s*:\s+(fatal error|error|warning|note|message)\s*(?:([A-Z]+\d+)\s*)?:\s*(.*?)(?:\s+\[[^\]]*\])?$)");
+        R"(^\s*(?:\d+>)?\s*(.+?)\((\d+)((?:,\d+)*)\)\s*:\s+(fatal error|error|warning|note|message)\s*(?:([A-Z]+\d+)\s*)?:\s*(.*?)(?:\s+\[[^\]]*\])?$)");
     // Door.obj : error LNK2019: unresolved external symbol ... [C:\...]
     static const std::regex tool(
         R"(^\s*(?:\d+>)?\s*(.*?)\s*:\s+(?:fatal )?error ([A-Z]+\d+)\s*:\s*(.*?)(?:\s+\[[^\]]*\])?$)");
@@ -132,6 +171,8 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
 
     std::vector<BuildMessage> messages;
     bool lastIsElsewhere = false; // the last message is about a file of the engine
+    std::string lastPosition;     // of Visual Studio's last message
+    bool lastWasAdded = false;
     const auto add = [&messages](BuildMessage message) {
         // Visual Studio repeats everything at the end.
         const bool known = std::any_of(messages.begin(), messages.end(), [&](const auto& other) {
@@ -142,8 +183,9 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
         }
         return !known;
     };
-    const auto addFromCompiler = [&](const Place& place, const std::string& kind,
+    const auto addFromCompiler = [&](Place place, const std::string& kind,
                                      const std::string& text) {
+        place.file = FindInProject(place.file, project);
         const bool ours = IsInside(place.file, project);
         if (kind == "note" || kind == "message") {
             // A mistake that shows up inside the engine: say which script caused it.
@@ -153,15 +195,16 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
                 messages.back().file = place.file;
                 lastIsElsewhere = false;
             }
-            return;
+            return false;
         }
         const bool isError = kind != "warning";
         if (!isError && !ours) {
-            return;
+            return false;
         }
         const bool added = add({isError ? LogLevel::Error : LogLevel::Warning,
                                 ours ? Describe(place, project) + ": " + text : text, place.file});
         lastIsElsewhere = added && !ours;
+        return added;
     };
 
     std::smatch match;
@@ -174,7 +217,19 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
             if (std::regex_match(line, match, clang)) {
                 addFromCompiler({PathFromText(match[1]), match[2]}, match[3], match[4]);
             } else if (std::regex_match(line, match, visualStudio)) {
-                addFromCompiler({PathFromText(match[1]), match[2]}, match[3], match[5]);
+                // Long messages are cut into lines, all with the same position:
+                // "cannot convert", "with", "[", "Member=double", "]".
+                const std::string position =
+                    match[1].str() + match[2].str() + match[3].str() + match[5].str();
+                const std::string text = match[6];
+                if (match[3].length() > 0 && position == lastPosition) {
+                    if (lastWasAdded && !messages.back().text.ends_with(text)) {
+                        messages.back().text += " " + text;
+                    }
+                    continue;
+                }
+                lastPosition = position;
+                lastWasAdded = addFromCompiler({PathFromText(match[1]), match[2]}, match[4], text);
             } else if (std::regex_match(line, match, undefined)) {
                 add({LogLevel::Error, match[1].str() + " is used, but its code does not exist.", {}});
             } else if (std::regex_match(line, match, tool)) {
@@ -199,6 +254,13 @@ std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
         } catch (const std::regex_error&) {
             // Too complicated. The whole text is in last-build.txt.
         }
+    }
+
+    // "1 unresolved externals" says nothing new after the message about it.
+    if (messages.size() > 1) {
+        std::erase_if(messages, [](const BuildMessage& message) {
+            return message.text.starts_with("LNK1120:");
+        });
     }
 
     const bool explained = std::any_of(messages.begin(), messages.end(), [](const auto& message) {
@@ -244,21 +306,24 @@ bool GameBuild::Start(const fs::path& project, std::string& error) {
     output_.clear();
     started_ = std::chrono::steady_clock::now();
     startTime_ = fs::file_time_type::clock::now();
-    configureCommand_ = ConfigureCommand(project);
+    std::vector<std::string> command = ConfigureCommand(project);
 
     std::error_code ignored;
-    const bool configured =
-        engine::ReadWholeFile(ConfiguredFile(project)) == OneText(configureCommand_) &&
-        fs::exists(BuildFolder(project) / "CMakeCache.txt", ignored);
-    if (configured) {
-        configureCommand_.clear();
+    const std::string settings = OneText(command) + "\n";
+    const std::string before = fs::exists(BuildFolder(project) / "CMakeCache.txt", ignored)
+                                   ? engine::ReadWholeFile(ConfiguredFile(project)).value_or("")
+                                   : "";
+    configured_ = settings + CodeList(project);
+    if (before == configured_) {
+        configured_.clear();
         running_ = StartCompiling(error);
         return running_;
     }
     fs::remove(ConfiguredFile(project), ignored);
-    std::vector<std::string> command = configureCommand_;
-    // Forgets settings from another place, engine or compiler.
-    command.push_back("--fresh");
+    if (!before.starts_with(settings)) {
+        // Forgets settings from another place, engine or compiler.
+        command.push_back("--fresh");
+    }
     running_ = process_.Start(command, error);
     return running_;
 }
@@ -286,9 +351,9 @@ std::optional<BuildResult> GameBuild::Update() {
     }
     bool succeeded = process_.ExitCode() == 0;
     std::string error;
-    if (succeeded && !configureCommand_.empty()) {
-        engine::WriteWholeFile(ConfiguredFile(project_), OneText(configureCommand_), error);
-        configureCommand_.clear();
+    if (succeeded && !configured_.empty()) {
+        engine::WriteWholeFile(ConfiguredFile(project_), configured_, error);
+        configured_.clear();
         if (StartCompiling(error)) {
             return std::nullopt;
         }

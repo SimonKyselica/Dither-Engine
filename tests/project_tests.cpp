@@ -343,6 +343,16 @@ TEST_CASE("messages of the compilers are easy to read") {
     CHECK(messages[2].text ==
           "LNK2019: unresolved external symbol \"int Missing(void)\" referenced in Twice");
 
+    // Long messages of Visual Studio come in pieces.
+    const std::string place = "/games/house/scripts/Door.cpp(114,20): error C2440: ";
+    const std::string end = " [C:\\games\\house\\build\\game.vcxproj]";
+    messages = Read({place + "'return': cannot convert" + end, place + "with" + end,
+                     place + "[" + end, place + "    Member=double" + end, place + "]" + end,
+                     "game.dll : fatal error LNK1120: 1 unresolved externals" + end});
+    REQUIRE(messages.size() == 1);
+    CHECK(messages[0].text ==
+          "scripts/Door.cpp, line 114: 'return': cannot convert with [ Member=double ]");
+
     // A mistake that appears inside the engine, but comes from a script.
     messages = Read({"/engine/include/engine/script.h(120,1): error C2338: static_assert failed: "
                      "'only numbers' [C:\\a.vcxproj]",
@@ -356,6 +366,22 @@ TEST_CASE("messages of the compilers are easy to read") {
     REQUIRE(messages.size() == 1);
     CHECK(messages[0].text.find("Killed: 9") != std::string::npos);
     CHECK(Read({"All is well", std::string(100000, 'x')}, false).empty());
+}
+
+TEST_CASE("a script is found although the compiler writes its path differently") {
+    const Game game(NEW_PROJECT);
+    // Windows can leave out the accents of "Tichý dom".
+    for (const std::string line : {"C:/Games/TICHYD~1/scripts/Spin.cpp:3:1: error: oops",
+                                   "/games/Tichy dom/scripts/Spin.cpp(3,1): error C1: oops"}) {
+        const auto messages = ReadBuildOutput({line}, game.folder, true);
+        REQUIRE(messages.size() == 1);
+        CHECK(messages[0].text == "scripts/Spin.cpp, line 3: oops");
+        CHECK(messages[0].file == game.folder / "scripts" / "Spin.cpp");
+    }
+    const auto messages =
+        ReadBuildOutput({"/elsewhere/scripts/Other.cpp:3:1: error: oops"}, game.folder, true);
+    REQUIRE(messages.size() == 1);
+    CHECK(messages[0].text == "oops");
 }
 
 TEST_CASE("other programs run in the background") {

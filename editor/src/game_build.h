@@ -61,7 +61,7 @@ private:
     std::filesystem::path project_;
     Process process_;
     std::vector<std::string> output_;
-    std::vector<std::string> configureCommand_; // empty when that step is done
+    std::string configured_; // to write when CMake is done; empty while compiling
     bool running_ = false;
     std::chrono::steady_clock::time_point started_;
     std::filesystem::file_time_type startTime_; // on the clock that files use

@@ -97,25 +97,32 @@ constexpr FieldKind KindOfScriptValue() {
     } else if constexpr (std::is_same_v<T, std::string>) {
         return FieldKind::Text;
     } else {
-        static_assert(std::is_same_v<T, Vec3>,
-                      "REGISTER_SCRIPT can show bool, int, float, std::string and Vec3. Leave "
-                      "other variables out of the list.");
         return FieldKind::Vector;
     }
 }
 
+template <typename T>
+constexpr bool kIsScriptValue =
+    std::is_same_v<T, bool> || std::is_same_v<T, int> || std::is_same_v<T, float> ||
+    std::is_same_v<T, std::string> || std::is_same_v<T, Vec3>;
+
 // `Owner` differs from `Type` when the variable belongs to a base class.
 template <typename Type, typename Owner, typename Member>
 Field DescribeScriptValue(const char* name, Member Owner::*member) {
+    static_assert(kIsScriptValue<Member>,
+                  "REGISTER_SCRIPT can show bool, int, float, std::string and Vec3. Leave "
+                  "other variables out of the list.");
     Field field;
-    field.name = name;
-    field.kind = KindOfScriptValue<Member>();
-    field.get = [member](const void* script) -> FieldValue {
-        return static_cast<const Type*>(static_cast<const Script*>(script))->*member;
-    };
-    field.set = [member](void* script, const FieldValue& value) {
-        static_cast<Type*>(static_cast<Script*>(script))->*member = std::get<Member>(value);
-    };
+    if constexpr (kIsScriptValue<Member>) { // otherwise one message is enough
+        field.name = name;
+        field.kind = KindOfScriptValue<Member>();
+        field.get = [member](const void* script) -> FieldValue {
+            return static_cast<const Type*>(static_cast<const Script*>(script))->*member;
+        };
+        field.set = [member](void* script, const FieldValue& value) {
+            static_cast<Type*>(static_cast<Script*>(script))->*member = std::get<Member>(value);
+        };
+    }
     return field;
 }
 

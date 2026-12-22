@@ -30,6 +30,9 @@ jobs:
       - run: cmake --build --preset windows-release --parallel
       # GitHub's computers have no graphics card, so skip the tests that draw.
       - run: ctest --preset windows-release --label-exclude gpu
+      - if: failure()
+        shell: bash
+        run: bash .github/show-failed-tests.sh build/windows
       - if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v7
         with:
@@ -49,3 +52,5 @@ jobs:
       - run: cmake --preset mac
       - run: cmake --build --preset mac-release
       - run: ctest --preset mac-release --label-exclude gpu
+      - if: failure()
+        run: bash .github/show-failed-tests.sh build/mac
