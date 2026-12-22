@@ -1,0 +1,49 @@
+# Every library is downloaded at a fixed version, so all computers build the
+# same thing. raylib, rlImGui and ImGui must be upgraded together: rlImGui's
+# Raylib_6_0 tag is made for exactly these two versions.
+#
+# These are archives and not Git clones because raylib's Git history is large.
+# The checksum stops the build if a download is ever different.
+include(FetchContent)
+
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(DOCTEST_WITH_TESTS OFF CACHE BOOL "" FORCE)
+set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
+
+FetchContent_Declare(raylib
+    URL https://github.com/raysan5/raylib/archive/refs/tags/6.0.tar.gz
+    URL_HASH SHA256=2b3ee1e2120c7a0796b33062c7e9a694dd8a8caa56a96319ac8c8ecf54a90d0b
+    SYSTEM)
+FetchContent_Declare(entt
+    URL https://github.com/skypjack/entt/archive/refs/tags/v4.0.0.tar.gz
+    URL_HASH SHA256=32a2ff2c72cb047dfd57306006ef238820b70da7c6ce4e7e8a507ac63365212e
+    SYSTEM)
+FetchContent_Declare(doctest
+    URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
+    URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
+    SYSTEM)
+FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.7-docking.tar.gz
+    URL_HASH SHA256=2c58e28c957497eba0ed01c48a0bc5f118ec5f10a1c3721ba9436253a623bd72)
+FetchContent_Declare(rlimgui
+    URL https://github.com/raylib-extras/rlImGui/archive/refs/tags/Raylib_6_0.tar.gz
+    URL_HASH SHA256=2d2385f42595ca1f5fd10434c1d34b4392994ba28105454ab88bc808a9bafd33)
+
+# raylib keeps global state (the window, the current shader and so on), so the
+# whole program must share a single copy. That is why it is a shared library.
+set(BUILD_SHARED_LIBS ON)
+FetchContent_MakeAvailable(raylib)
+set(BUILD_SHARED_LIBS OFF)
+
+FetchContent_MakeAvailable(entt doctest imgui rlimgui)
+
+# ImGui and rlImGui have no CMake files of their own. Only the editor uses them.
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${rlimgui_SOURCE_DIR}/rlImGui.cpp)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${rlimgui_SOURCE_DIR})
+target_compile_definitions(imgui PUBLIC NO_FONT_AWESOME)
+target_link_libraries(imgui PUBLIC raylib)

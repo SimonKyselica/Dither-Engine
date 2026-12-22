@@ -1,0 +1,20 @@
+# Small game libraries for the loader to work on. The two versions share one
+# source file, which copies what happens when you edit your code and rebuild.
+engine_add_game(test_game_v1 test_game.cpp)
+target_compile_definitions(test_game_v1 PRIVATE TEST_STEP=1.0f)
+engine_add_game(test_game_v2 test_game.cpp)
+target_compile_definitions(test_game_v2 PRIVATE TEST_STEP=10.0f)
+engine_add_game(test_not_a_game not_a_game.cpp)
+engine_add_game(test_old_game old_game.cpp)
+
+add_executable(engine_tests main.cpp world_tests.cpp game_module_tests.cpp)
+target_link_libraries(engine_tests PRIVATE engine doctest::doctest)
+target_compile_definitions(engine_tests PRIVATE
+    TEST_GAME_V1="$<TARGET_FILE:test_game_v1>"
+    TEST_GAME_V2="$<TARGET_FILE:test_game_v2>"
+    TEST_NOT_A_GAME="$<TARGET_FILE:test_not_a_game>"
+    TEST_OLD_GAME="$<TARGET_FILE:test_old_game>")
+add_dependencies(engine_tests test_game_v1 test_game_v2 test_not_a_game test_old_game)
+engine_configure_target(engine_tests)
+
+add_test(NAME engine_tests COMMAND engine_tests)
