@@ -1,6 +1,7 @@
 #include "editor.h"
 
 #include <algorithm>
+#include <system_error>
 #include <vector>
 
 #include "engine/path_text.h"
@@ -51,7 +52,7 @@ void LoadGame(Editor& editor) {
 }
 
 bool OpenScene(Editor& editor) {
-    editor.playing = false;
+    StopPlaying(editor); // in case the file cannot be opened
     const auto place = PlaceInTree(editor.world, editor.selected);
     const engine::SceneLoadResult result = engine::LoadScene(editor.sceneFile, editor.world);
     if (!result.Ok()) {
@@ -59,6 +60,7 @@ bool OpenScene(Editor& editor) {
         TraceLog(LOG_ERROR, "%s", result.error.c_str());
         return false;
     }
+    editor.sceneOpened = true;
     editor.selected = EntityAt(editor.world, place);
     editor.message = "Opened " + engine::PathText(editor.sceneFile.filename());
     for (const std::string& warning : result.warnings) {
@@ -76,6 +78,11 @@ void SaveScene(Editor& editor) {
         editor.message = "Press Stop before saving.";
         return;
     }
+    std::error_code ignored;
+    if (!editor.sceneOpened && std::filesystem::exists(editor.sceneFile, ignored)) {
+        editor.message = "Not saved: this would replace a scene that could not be opened.";
+        return;
+    }
     std::string error;
     if (engine::SaveScene(editor.world, editor.sceneFile, error)) {
         editor.message = "Saved " + engine::PathText(editor.sceneFile.filename());
@@ -91,6 +98,7 @@ void StartPlaying(Editor& editor) {
     }
     editor.sceneBeforePlay = engine::SceneToText(editor.world);
     editor.playing = true;
+    editor.module.RestartGame();
     editor.module.GetGame()->OnStart(editor.world);
 }
 

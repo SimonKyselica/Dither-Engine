@@ -22,6 +22,10 @@ public:
     ENGINE_API bool Load(const std::filesystem::path& library, std::string& error);
     ENGINE_API void Unload();
 
+    // Replaces the game object with a new one, so that every Play starts fresh.
+    // Does nothing when nothing is loaded.
+    ENGINE_API void RestartGame();
+
     // The running game, or nullptr when nothing is loaded.
     Game* GetGame() const { return game_; }
 
@@ -31,6 +35,7 @@ public:
 private:
     void* handle_ = nullptr;
     Game* game_ = nullptr;
+    Game* (*create_)() = nullptr;
     void (*destroy_)(Game*) = nullptr;
     std::filesystem::path source_;
     std::filesystem::path loadedCopy_;

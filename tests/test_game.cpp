@@ -7,7 +7,9 @@ public:
         target_ = world.Find("Target");
     }
     void OnUpdate(engine::World& world, float) override {
-        world.Get<engine::Transform>(target_).position.x += TEST_STEP;
+        if (world.IsValid(target_)) {
+            world.Get<engine::Transform>(target_).position.x += TEST_STEP;
+        }
     }
 
 private:

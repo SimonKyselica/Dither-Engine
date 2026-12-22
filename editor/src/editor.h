@@ -26,6 +26,9 @@ struct Editor {
     std::string gameError;
 
     std::filesystem::path sceneFile;
+    // Becomes true once the scene file has been opened. Until then, saving would
+    // replace a file that the editor could not read.
+    bool sceneOpened = false;
     std::string message; // what happened last, shown in the menu bar
 
     bool playing = false;

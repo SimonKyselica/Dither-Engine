@@ -107,9 +107,9 @@ bool GameModule::Load(const fs::path& library, std::string& error) {
 
     const auto version =
         reinterpret_cast<int (*)()>(FindFunction(handle_, "EngineGameApiVersion"));
-    const auto create = reinterpret_cast<Game* (*)()>(FindFunction(handle_, "EngineCreateGame"));
+    create_ = reinterpret_cast<Game* (*)()>(FindFunction(handle_, "EngineCreateGame"));
     destroy_ = reinterpret_cast<void (*)(Game*)>(FindFunction(handle_, "EngineDestroyGame"));
-    if (!version || !create || !destroy_) {
+    if (!version || !create_ || !destroy_) {
         error = "This library has no ENGINE_GAME(...) line, so it is not a game.";
         Unload();
         return false;
@@ -120,9 +120,16 @@ bool GameModule::Load(const fs::path& library, std::string& error) {
         return false;
     }
 
-    game_ = create();
+    game_ = create_();
     error.clear();
     return true;
+}
+
+void GameModule::RestartGame() {
+    if (game_) {
+        destroy_(game_);
+        game_ = create_();
+    }
 }
 
 void GameModule::Unload() {
@@ -131,6 +138,7 @@ void GameModule::Unload() {
         destroy_(game_);
         game_ = nullptr;
     }
+    create_ = nullptr;
     destroy_ = nullptr;
     if (handle_) {
         CloseLibrary(handle_);

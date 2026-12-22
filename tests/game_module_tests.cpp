@@ -37,6 +37,27 @@ TEST_CASE("a separately built game library changes an entity") {
     CHECK(TargetX(world) == 3.0f);
 }
 
+TEST_CASE("restarting makes a new game object") {
+    World world;
+    world.CreateEntity("Target");
+    GameModule module;
+    std::string error;
+    module.RestartGame(); // nothing loaded yet
+    CHECK(module.GetGame() == nullptr);
+    REQUIRE_MESSAGE(module.Load(TEST_GAME_V1, error), error);
+    StartAndUpdate(module, world, 3);
+
+    module.RestartGame();
+
+    // Only OnStart tells a game object which entity to move, so a new one does
+    // nothing yet.
+    REQUIRE(module.GetGame() != nullptr);
+    module.GetGame()->OnUpdate(world, 1.0f / 60.0f);
+    CHECK(TargetX(world) == 3.0f);
+    StartAndUpdate(module, world, 1);
+    CHECK(TargetX(world) == 4.0f);
+}
+
 TEST_CASE("the world still works after the game library is unloaded") {
     World world;
     world.CreateEntity("Target");
