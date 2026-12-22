@@ -32,7 +32,10 @@ jobs:
           retention-days: 7
 
   mac:
-    runs-on: macos-latest
+    # An Intel Mac on purpose. The Macs we develop on have Apple chips, so this
+    # checks the other kind. The Apple-chip Macs behind macos-latest were also so
+    # busy in December 2026 that builds failed without ever starting.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
