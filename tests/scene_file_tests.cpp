@@ -34,6 +34,7 @@ FieldValue UnusualValue(const Field& field, float seed) {
     case FieldKind::Choice:
         return static_cast<int>(field.choices.size()) - 1;
     case FieldKind::Mesh:
+    case FieldKind::Material:
     case FieldKind::Texture:
         return Asset("some folder/žltá stena \"" + std::to_string(seed) + "\"");
     }
@@ -125,7 +126,7 @@ std::string OneEntity(const std::string& components) {
 } // namespace
 
 TEST_CASE("every component type is described, and every field really changes") {
-    CHECK(ComponentTypes().size() + 1 == std::tuple_size_v<AllComponents>); // + Name
+    CHECK(ComponentTypes().size() + 2 == std::tuple_size_v<AllComponents>); // + Name, PrefabLink
 
     World changed;
     FillWorld(changed);
@@ -268,7 +269,9 @@ TEST_CASE("a failed save keeps the old file") {
     const TemporaryFolder folder;
     World world;
     std::string error;
-    CHECK_FALSE(SaveScene(world, folder.path / "missing folder" / "a.scene", error));
+    // A missing folder is created, but not when a file is in its place.
+    CHECK(SaveScene(world, folder.path / "a.scene", error));
+    CHECK_FALSE(SaveScene(world, folder.path / "a.scene" / "b.scene", error));
     CHECK(error.find("Cannot write") != std::string::npos);
 
     // A folder with the scene's name cannot be replaced by a file.
@@ -276,7 +279,7 @@ TEST_CASE("a failed save keeps the old file") {
     fs::create_directories(blocked / "inside");
     CHECK_FALSE(SaveScene(world, blocked, error));
     CHECK(fs::exists(blocked / "inside"));
-    CHECK(std::distance(fs::directory_iterator(folder.path), {}) == 1); // no .tmp left
+    CHECK(std::distance(fs::directory_iterator(folder.path), {}) == 2); // no .tmp left
 }
 
 TEST_CASE("the sandbox scene loads without problems and is saved the same way") {

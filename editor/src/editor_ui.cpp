@@ -6,6 +6,7 @@
 #include "imgui_internal.h" // DockBuilder, used for the default panel layout
 #include "ImGuizmo.h"
 
+#include "assets.h"
 #include "console_panel.h"
 #include "hierarchy_panel.h"
 #include "inspector_panel.h"
@@ -55,14 +56,18 @@ void DrawDockSpace(Editor& editor) {
 
 // Turns finished changes into steps to undo.
 void RecordEdits(Editor& editor) {
+    // Nothing is being dragged or typed, so changes are complete.
+    const bool finished = !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsingAny();
+    if (editor.fileEdit && finished) {
+        FinishFileEdit(editor); // files are saved while playing, too
+    }
     if (editor.playing) {
         editor.edited = false; // Stop undoes everything at once
         return;
     }
     if (!editor.edited) {
         editor.history.RememberSelection(editor.world, editor.selected);
-    } else if (!ImGui::IsAnyItemActive() && !ImGuizmo::IsUsingAny()) {
-        // Nothing is being dragged or typed, so the change is complete.
+    } else if (finished) {
         CommitEdits(editor);
     }
 }
@@ -79,6 +84,7 @@ void UpdateGame(Editor& editor, float dt) {
 void DrawEditor(Editor& editor) {
     ImGuizmo::BeginFrame();
     ScanProject(editor);
+    UpdateAssets(editor);
     DrawMenuBar(editor);
     DrawDockSpace(editor);
     DrawHierarchyPanel(editor);

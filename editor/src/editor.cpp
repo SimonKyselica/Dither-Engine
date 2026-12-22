@@ -3,6 +3,7 @@
 #include <system_error>
 #include <utility>
 
+#include "engine/files.h"
 #include "engine/log.h"
 #include "engine/path_text.h"
 #include "engine/scene_file.h"
@@ -13,11 +14,6 @@ using engine::kNoEntity;
 namespace fs = std::filesystem;
 
 namespace {
-
-void ShowError(Editor& editor, const std::string& error) {
-    editor.message = error;
-    engine::LogError(error);
-}
 
 // Loads a scene file and keeps the selection if it can.
 bool ReadScene(Editor& editor, const fs::path& file) {
@@ -32,6 +28,9 @@ bool ReadScene(Editor& editor, const fs::path& file) {
     for (const std::string& warning : result.warnings) {
         engine::LogWarning(warning);
     }
+    for (const std::string& note : result.notes) {
+        engine::LogWarning(note);
+    }
     if (!result.warnings.empty()) {
         editor.message += " with " + std::to_string(result.warnings.size()) +
                           " problem(s), see the Console. Saving would lose those parts.";
@@ -39,7 +38,33 @@ bool ReadScene(Editor& editor, const fs::path& file) {
     return true;
 }
 
+// Brings a file back to how it was before or after a change.
+void RestoreFile(Editor& editor, const FileChange& change, bool undo) {
+    const std::optional<std::string> after = change.after;
+    const std::optional<std::string>& expected = undo ? after : change.before;
+    const std::optional<std::string>& wanted = undo ? change.before : after;
+    if (engine::ReadWholeFile(change.file) != expected) {
+        engine::LogWarning(engine::PathText(change.file.filename()) +
+                           " was changed by another program, so it stays as it is.");
+        return;
+    }
+    std::string error;
+    if (!wanted) {
+        std::error_code ignored;
+        fs::remove(change.file, ignored); // the editor made this file itself
+    } else if (!engine::WriteWholeFile(change.file, *wanted, error)) {
+        ShowError(editor, error);
+        return;
+    }
+    editor.library.ReloadNow(change.asset);
+}
+
 } // namespace
+
+void ShowError(Editor& editor, const std::string& error) {
+    editor.message = error;
+    engine::LogError(error);
+}
 
 bool LoadGame(Editor& editor) {
     StopPlaying(editor);
@@ -101,8 +126,6 @@ bool SaveSceneAs(Editor& editor, const fs::path& file) {
         editor.message = "Press Stop before saving.";
         return false;
     }
-    std::error_code ignored; // SaveScene reports the problem
-    fs::create_directories(file.parent_path(), ignored);
     std::string error;
     if (!engine::SaveScene(editor.world, file, error)) {
         ShowError(editor, error);
@@ -148,6 +171,9 @@ void Undo(Editor& editor) {
     }
     CommitEdits(editor);
     if (editor.history.CanUndo()) {
+        if (const FileChange* change = editor.history.FileToUndo()) {
+            RestoreFile(editor, *change, true);
+        }
         editor.selected = editor.history.Undo(editor.world);
         editor.revealSelected = true;
     }
@@ -159,6 +185,9 @@ void Redo(Editor& editor) {
     }
     CommitEdits(editor);
     if (editor.history.CanRedo()) {
+        if (const FileChange* change = editor.history.FileToRedo()) {
+            RestoreFile(editor, *change, false);
+        }
         editor.selected = editor.history.Redo(editor.world);
         editor.revealSelected = true;
     }
@@ -186,4 +215,5 @@ void StopPlaying(Editor& editor) {
     const auto place = FindPlace(editor.world, editor.selected);
     engine::SceneFromText(editor.sceneBeforePlay, editor.world);
     editor.selected = EntityAt(editor.world, place);
+    editor.history.Refresh(editor.world); // files may have changed while playing
 }

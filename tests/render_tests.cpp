@@ -47,7 +47,7 @@ struct Stage {
         const Entity entity = world.CreateEntity("Object");
         const AssetId id = Asset("mesh " + std::to_string(world.Roots().size()));
         REQUIRE(renderer.SetMesh(id, mesh));
-        world.Add(entity, MeshRenderer{.mesh = id, .texture = texture});
+        world.Add(entity, MeshRenderer{.mesh = id, .material = texture});
         return entity;
     }
 
@@ -464,6 +464,118 @@ TEST_CASE("two pictures of the same world stay independent") {
     CHECK(other.Texture() != stage.picture.Texture());
 }
 
+TEST_CASE("materials change how a surface is drawn") {
+    Stage stage;
+    const Entity back = stage.Add(Wall(20, 20, -9));
+    stage.world.Get<MeshRenderer>(back).tint = {0, 0, 1};
+    const Entity front = stage.Add(Wall(2, 2, -3));
+    const AssetId look = Asset("look");
+    stage.world.Get<MeshRenderer>(front).material = look;
+    ImageData half(2, 1); // white on the left, see-through on the right
+    half.pixels = {255, 255, 255, 255, 255, 0, 0, 0};
+    engine::Material material{.texture = stage.AddTexture(half), .tint = {1, 0, 0}};
+    const auto draw = [&] {
+        stage.renderer.SetMaterial(look, material);
+        const ImageData image = stage.Draw();
+        return std::pair(At(image, 140, 120), At(image, 180, 120));
+    };
+    const Rgb blue{0, 0, 255};
+    CHECK(draw() == std::pair(Rgb{255, 0, 0}, blue));
+    material.blend = engine::Material::Blend::Solid;
+    CHECK(draw() == std::pair(Rgb{255, 0, 0}, Rgb{255, 0, 0}));
+    material.blend = engine::Material::Blend::Glass;
+    material.opacity = 0.6f;
+    CHECK(draw() == std::pair(Rgb{153, 0, 102}, blue));
+    material.blend = engine::Material::Blend::Glow;
+    CHECK(draw() == std::pair(Rgb{153, 0, 255}, blue));
+
+    // In thick fog, a glow adds nothing.
+    stage.settings.fog = true;
+    stage.world.environment.fogStart = 0;
+    stage.world.environment.fogEnd = 3.01f;
+    stage.world.Remove<MeshRenderer>(back);
+    CHECK(std::get<0>(draw().first) < 3);
+}
+
+TEST_CASE("glass is mixed from back to front, whatever the order") {
+    Stage stage;
+    const auto pane = [&](float z, Vec3 tint) {
+        const Entity entity = stage.Add(Wall(4, 4, 0));
+        stage.world.Get<engine::Transform>(entity).position.z = z;
+        const AssetId id = Asset("pane " + std::to_string(z));
+        stage.renderer.SetMaterial(id, {.tint = tint, .blend = engine::Material::Blend::Glass});
+        stage.world.Get<MeshRenderer>(entity).material = id;
+    };
+    pane(-3, {1, 0, 0}); // the nearest is made first
+    pane(-5, {0, 1, 0});
+    const auto [r, g, b] = At(stage.Draw(), 160, 120);
+    CHECK(r == doctest::Approx(128).epsilon(0.02));
+    CHECK(g == doctest::Approx(64).epsilon(0.03));
+}
+
+TEST_CASE("two-sided and mirrored surfaces are drawn and lit correctly") {
+    Stage stage;
+    stage.settings.lighting = true;
+    stage.world.environment.ambientColor = {};
+    const Entity wall = stage.Add(Wall(4, 4, 0));
+    auto& transform = stage.world.Get<engine::Transform>(wall);
+    transform.position.z = -4;
+    const Entity lamp = stage.world.CreateEntity("Lamp"); // on the camera's side
+    stage.world.Add(lamp, Light{.intensity = 0.5f, .range = 1000.0f});
+    const auto brightness = [&] { return std::get<0>(At(stage.Draw(), 160, 120)); };
+    const auto pickable = [&] {
+        return stage.renderer
+                   .Pick(stage.world, stage.camera, stage.settings, {0.5f, 0.5f}, 4.0f / 3.0f)
+                   .entity == wall;
+    };
+    const int normal = brightness();
+    CHECK(normal > 100);
+    CHECK(pickable());
+
+    // A mirrored object looks like its reflection, and not inside out.
+    transform.scale.x = -1;
+    CHECK(brightness() == doctest::Approx(normal).epsilon(0.02));
+    CHECK(pickable());
+    transform.scale.x = 1;
+
+    transform.rotation.y = 180; // now we look at the back
+    CHECK(brightness() == 0);
+    CHECK_FALSE(pickable());
+    stage.renderer.SetMaterial(Asset("both"), {.twoSided = true});
+    stage.world.Get<MeshRenderer>(wall).material = Asset("both");
+    CHECK(brightness() == doctest::Approx(normal).epsilon(0.02));
+    CHECK(pickable());
+    // The light must not shine through to the other side.
+    stage.world.Get<engine::Transform>(lamp).position.z = -8;
+    CHECK(brightness() == 0);
+}
+
+TEST_CASE("every part of a mesh has its own material") {
+    Stage stage;
+    const Entity entity = stage.world.CreateEntity("Two parts");
+    MeshData left = Wall(1, 1, -3);
+    MeshData right = left;
+    for (Vertex& vertex : left.vertices) {
+        vertex.position.x -= 1;
+    }
+    for (Vertex& vertex : right.vertices) {
+        vertex.position.x += 1;
+    }
+    stage.renderer.SetMaterial(Asset("red"), {.tint = {1, 0, 0}});
+    stage.renderer.SetMaterial(Asset("green"), {.tint = {0, 1, 0}});
+    REQUIRE(stage.renderer.SetMesh(Asset("pair"), {{left, Asset("red")}, {right, Asset("green")}}));
+    stage.world.Add(entity, MeshRenderer{.mesh = Asset("pair")});
+    CHECK(At(stage.Draw(), 90, 120) == Rgb{255, 0, 0});
+    CHECK(At(stage.Draw(), 230, 120) == Rgb{0, 255, 0});
+    CHECK(stage.renderer.MeshBounds(Asset("pair"))->low.x == -1.5f);
+    CHECK(stage.stats.triangles == 4);
+
+    stage.world.Get<MeshRenderer>(entity).material = Asset("green"); // for all parts
+    CHECK(At(stage.Draw(), 90, 120) == Rgb{0, 255, 0});
+    stage.renderer.RemoveMesh(Asset("pair"));
+    CHECK(At(stage.Draw(), 90, 120) == kBlack);
+}
+
 TEST_CASE("missing assets are easy to notice and do not crash") {
     Stage stage;
     const Entity wall = stage.Add(Wall(2, 2, -3), Asset("tests/never loaded"));
@@ -494,7 +606,7 @@ TEST_CASE("assets can be replaced while they are in use") {
 
 TEST_CASE("bad meshes are refused") {
     Stage stage;
-    CHECK_FALSE(stage.renderer.SetMesh(Asset("empty"), {}));
+    CHECK_FALSE(stage.renderer.SetMesh(Asset("empty"), MeshData{}));
     MeshData huge;
     huge.vertices.resize(65537);
     huge.indices = {0, 1, 2};

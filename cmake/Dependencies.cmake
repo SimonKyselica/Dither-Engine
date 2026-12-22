@@ -26,6 +26,11 @@ FetchContent_Declare(json
     URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
     URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
     SYSTEM)
+FetchContent_Declare(tinyobjloader
+    URL https://github.com/tinyobjloader/tinyobjloader/archive/refs/tags/v2.0.0rc13.tar.gz
+    URL_HASH SHA256=0feb92b838f8ce4aa6eb0ccc32dff30cb64a891e0ec3bde837fca49c78d44334
+    # Only its header is needed. A folder without a CMake file skips the rest.
+    SOURCE_SUBDIR cmake)
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.7-docking.tar.gz
     URL_HASH SHA256=2c58e28c957497eba0ed01c48a0bc5f118ec5f10a1c3721ba9436253a623bd72)
@@ -45,7 +50,7 @@ set(BUILD_SHARED_LIBS ON)
 FetchContent_MakeAvailable(raylib)
 set(BUILD_SHARED_LIBS OFF)
 
-FetchContent_MakeAvailable(entt doctest json imgui rlimgui imguizmo)
+FetchContent_MakeAvailable(entt doctest json tinyobjloader imgui rlimgui imguizmo)
 
 # ImGui and its helpers are built here as one library. Only the editor uses it.
 add_library(imgui STATIC

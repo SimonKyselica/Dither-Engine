@@ -2,9 +2,11 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "engine/asset_library.h"
 #include "engine/game_module.h"
 #include "engine/render_settings.h"
 #include "engine/renderer.h"
@@ -15,13 +17,18 @@
 #include "history.h"
 
 enum class Tool { Move, Rotate, Scale };
-enum class Dialog { None, UnsavedChanges, SaveAs };
+enum class Dialog { None, UnsavedChanges, SaveAs, ReplaceFiles };
 
 // A file or folder in the Project panel.
 struct ProjectFile {
     std::filesystem::path path;
     bool folder = false;
     std::vector<ProjectFile> children;
+};
+
+struct FileToCopy {
+    std::filesystem::path from;
+    std::filesystem::path to;
 };
 
 // Everything the editor's panels share.
@@ -32,6 +39,7 @@ struct Editor {
     // Declared after the world, so it is destroyed first.
     engine::GameModule module;
     engine::Renderer renderer;
+    engine::AssetLibrary library{renderer};
     engine::Picture scenePicture;
     engine::Picture gamePicture;
     engine::RenderSettings look;
@@ -41,6 +49,8 @@ struct Editor {
 
     engine::Entity selected = engine::kNoEntity;
     bool revealSelected = false; // open the Hierarchy until the selection shows
+    // A file that the Inspector shows while no object is selected.
+    engine::AssetId selectedFile = engine::AssetId::None;
     Tool tool = Tool::Move;
     bool localAxes = false;
     bool snap = false;
@@ -48,12 +58,16 @@ struct Editor {
     // Panels set this when they change the world. Once the mouse button or text
     // field is released, the change becomes one step to undo.
     bool edited = false;
+    // The same for a material or the import settings of a model. The file is written
+    // when the change is complete.
+    std::optional<FileChange> fileEdit;
     History history;
 
     std::filesystem::path gameLibrary;
     std::filesystem::path projectFolder;
     std::vector<ProjectFile> projectFiles;
     double nextProjectScan = 0.0;
+    double nextAssetCheck = 0.0;
 
     std::filesystem::path sceneFile; // empty until a new scene gets a name
     std::string message;             // what happened last, shown in the menu bar
@@ -64,6 +78,7 @@ struct Editor {
     Dialog dialog = Dialog::None;
     std::function<void(Editor&)> afterSaving; // what the user wanted to do
     std::string nameToSave;
+    std::vector<FileToCopy> filesToCopy; // while asking whether to replace files
 
     std::string panelToFront; // the panel to show on the next frame
     bool resetLayout = false;
@@ -71,6 +86,9 @@ struct Editor {
 };
 
 bool LoadGame(Editor& editor);
+
+// Shows a problem in the menu bar and the Console.
+void ShowError(Editor& editor, const std::string& error);
 
 // --- Scenes. A scene that cannot be opened leaves everything as it was.
 bool OpenScene(Editor& editor, const std::filesystem::path& file);

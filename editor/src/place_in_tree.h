@@ -1,13 +1,21 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "engine/world.h"
 
 // Loading a scene gives all entities new IDs. To keep the selection, remember
 // its place in the tree: "third at the top, then the first child".
-using PlaceInTree = std::vector<std::size_t>;
+//
+// Parts of a model are found by their key instead, because a new version of the
+// model may have them in another order.
+struct StepInTree {
+    std::string key;
+    std::size_t number = 0; // among the neighbours without a key
+};
+using PlaceInTree = std::vector<StepInTree>;
 
 PlaceInTree FindPlace(const engine::World& world, engine::Entity entity);
 

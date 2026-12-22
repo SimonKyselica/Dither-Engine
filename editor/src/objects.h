@@ -12,6 +12,18 @@ enum class NewObject {
 // Scene view.
 void CreateObject(Editor& editor, NewObject kind, engine::Entity parent = engine::kNoEntity);
 
+// Adds a copy of a model or prefab and selects it. Without a position, it appears
+// in front of the Scene view, or in the middle of its parent.
+void AddToScene(Editor& editor, engine::AssetId file, engine::Entity parent = engine::kNoEntity,
+                std::optional<engine::Vec3> position = std::nullopt);
+
+// Gives an object a material or a picture.
+void SetMaterialOf(Editor& editor, engine::Entity entity, engine::AssetId material);
+
+// A click on one part of a model selects the whole model first. The next click
+// selects the part.
+engine::Entity WhatToSelect(Editor& editor, engine::Entity clicked);
+
 void DuplicateSelected(Editor& editor);
 void DeleteSelected(Editor& editor);
 

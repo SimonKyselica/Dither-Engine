@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -19,15 +20,18 @@
 
 #include "engine/basic_shapes.h"
 #include "engine/camera_view.h"
+#include "engine/files.h"
 #include "engine/path_text.h"
 #include "engine/scene_file.h"
 
+#include "assets.h"
 #include "editor_ui.h"
 #include "objects.h"
 #include "scene_overlay.h"
 #include "ui_test_hooks.h"
 
 namespace fs = std::filesystem;
+using engine::AssetId;
 using engine::Entity;
 using engine::kNoEntity;
 using engine::Vec3;
@@ -53,7 +57,7 @@ public:
         io.DisplaySize = {1400, 840};
         StartRecordingItems();
 
-        editor.projectFolder = project;
+        OpenProject(editor, project);
         editor.gameLibrary = SANDBOX_GAME;
         engine::LoadBasicShapes(editor.renderer);
         NewScene(editor);
@@ -101,6 +105,14 @@ public:
         const auto place = Find(label, window);
         REQUIRE_MESSAGE(place.has_value(), "not on the screen: ", label);
         return *place;
+    }
+
+    // ImGui does not report drop-down lists, so find them from a row below.
+    ImVec2 RowsAbove(const std::string& label, int rows) const {
+        const ImVec2 place = Where(label, "Inspector");
+        const float height = ImGui::GetFrameHeightWithSpacing();
+        const ImGuiWindow* window = ImGui::FindWindowByName("Inspector");
+        return {window->InnerRect.Min.x + 60, place.y - height * static_cast<float>(rows)};
     }
 
     void MoveTo(ImVec2 place) {
@@ -596,6 +608,341 @@ TEST_CASE("the Console shows messages from game code") {
     user.Frames(3);
     user.Click("Clear", "Console");
     CHECK(lines.empty());
+}
+
+// --- Files ------------------------------------------------------------------
+
+namespace {
+
+const fs::path kAssets = TEST_ASSETS;
+
+// Files must get a new time, even when tests are faster than the clock of the
+// file system.
+void Touch(const fs::path& file) {
+    static int saves = 0;
+    fs::last_write_time(file, fs::file_time_type::clock::now() + std::chrono::seconds(++saves));
+}
+
+void CopyInto(const User& user, const char* from, const char* to) {
+    fs::create_directories((user.project / to).parent_path());
+    fs::copy_file(kAssets / from, user.project / to, fs::copy_options::overwrite_existing);
+    Touch(user.project / to);
+}
+
+std::string TextOf(const fs::path& file) {
+    return engine::ReadWholeFile(file).value_or("(no file)");
+}
+
+constexpr int kUntilNoticed = 100; // files are looked at every half second, twice
+
+} // namespace
+
+TEST_CASE("a model can be dragged into the scene and follows its file") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    editor.camera.SetView({.position = {0, 3, 10}, .pitch = -15});
+    CreateObject(editor, NewObject::Floor);
+    CopyInto(user, "room.glb", "models/room.glb");
+    user.Frames(kUntilNoticed);
+    const std::string before = user.Scene();
+
+    user.Drag(user.Where("room.glb", "Project"), user.InScene({1, 0, 2}));
+    const Entity room = world.Find("room");
+    REQUIRE(room != kNoEntity);
+    CHECK(user.NameOfSelected() == "room");
+    CHECK(user.TransformOf("room").position.x == doctest::Approx(1.0f).epsilon(0.05));
+    CHECK(user.TransformOf("room").position.z == doctest::Approx(2.0f).epsilon(0.05));
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(user.Scene() == before);
+    user.Press(kCtrl | ImGuiKey_Y);
+    user.TransformOf("room") = {.position = {0, 0, 0}};
+
+    // The first click selects the model, and the second one its part.
+    editor.selected = kNoEntity;
+    user.Frames(2);
+    const ImVec2 wall = user.InScene({-1, 2, 1});
+    user.ClickAt(wall);
+    CHECK(user.NameOfSelected() == "room");
+    user.ClickAt({wall.x + 3, wall.y + 3});
+    CHECK(user.NameOfSelected() == "Wall");
+
+    // Move the wall, and then save the model again without the other objects.
+    user.TransformOf("Handle").position.y = 3.0f;
+    user.TransformOf("Wall").position.y = 5.0f;
+    editor.edited = true;
+    user.Frames(2);
+    REQUIRE(SaveSceneAs(editor, user.project / "scenes" / "room.scene"));
+    CopyInto(user, "default settings.glb", "models/room.glb");
+    user.Frames(kUntilNoticed);
+    CHECK(editor.message == "Updated models/room.glb");
+    CHECK(user.TransformOf("Wall").position.y == 5.0f);
+    CHECK(user.NameOfSelected() == "Wall");
+    CHECK(editor.history.IsSaved()); // the scene itself did not change
+
+    // Undo still works across the update, and does not get stuck.
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(user.TransformOf("Wall").position.y != 5.0f);
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(world.Find("room") == kNoEntity);
+    user.Press(kCtrl | ImGuiKey_Y);
+    user.Press(kCtrl | ImGuiKey_Y);
+    CHECK(user.TransformOf("Wall").position.y == 5.0f);
+
+    CopyInto(user, "one.glb", "models/room.glb");
+    user.Frames(kUntilNoticed);
+    CHECK(world.Find("Wall") == kNoEntity);
+    CHECK(world.Find("room") != kNoEntity);
+}
+
+TEST_CASE("a file that changes while playing appears at once and stays after Stop") {
+    User user;
+    Editor& editor = user.editor;
+    CopyInto(user, "room.glb", "models/room.glb");
+    AddToScene(editor, engine::Asset("models/room.glb"));
+    user.Frames(2);
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(editor.playing);
+    const Entity wall = editor.world.Find("Wall");
+    CopyInto(user, "one.glb", "models/room.glb");
+    user.Frames(kUntilNoticed);
+    CHECK(editor.world.IsValid(wall)); // the game may still be using it
+    CHECK(editor.renderer.HasMesh(engine::Asset("models/room.glb#Handle mesh")));
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK(editor.world.Find("Wall") == kNoEntity);
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(editor.world.Find("room") == kNoEntity);
+}
+
+TEST_CASE("a material can be made, edited and undone") {
+    User user;
+    Editor& editor = user.editor;
+    editor.camera.SetView({.position = {0, 0, 6}});
+    CopyInto(user, "checker.png", "textures/checker.png");
+    CreateObject(editor, NewObject::Cube);
+    user.TransformOf("Cube").position = {};
+    CreateObject(editor, NewObject::Sphere);
+    user.TransformOf("Sphere").position = {3, 0, 0};
+    user.Frames(kUntilNoticed);
+    const auto materialOf = [&](const char* name) {
+        return engine::AssetName(
+            editor.world.Get<engine::MeshRenderer>(editor.world.Find(name)).material);
+    };
+
+    // A picture dropped on an object is a material, too.
+    user.Drag(user.Where("checker.png", "Project"), user.InScene({0.1f, 0.1f, 0.5f}));
+    CHECK(materialOf("Cube") == "textures/checker.png");
+    CHECK(user.NameOfSelected() == "Cube");
+
+    user.Click("New material", "Inspector");
+    CHECK(materialOf("Cube") == "materials/Cube.material");
+    const fs::path file = user.project / "materials" / "Cube.material";
+    const std::string fresh = TextOf(file);
+    CHECK(fresh.find("textures/checker.png") != std::string::npos);
+
+    user.Click("Edit material", "Inspector");
+    CHECK(editor.selectedFile == engine::Asset("materials/Cube.material"));
+    user.Click("Two sided", "Inspector");
+    const std::string twoSided = TextOf(file);
+    CHECK(twoSided != fresh);
+    CHECK(editor.renderer.FindMaterial(editor.selectedFile)->twoSided);
+    user.ClickAt(user.RowsAbove("Opacity", 1)); // Blend
+    user.Click("Glass");
+    const ImVec2 opacity = user.Where("Opacity", "Inspector");
+    user.Drag(opacity, {opacity.x + 40, opacity.y}); // one drag is one step
+    const std::string glass = TextOf(file);
+    CHECK(editor.renderer.FindMaterial(editor.selectedFile)->opacity > 0.5f);
+
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(editor.renderer.FindMaterial(editor.selectedFile)->opacity == 0.5f);
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(TextOf(file) == twoSided);
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(TextOf(file) == fresh);
+    CHECK_FALSE(editor.renderer.FindMaterial(editor.selectedFile)->twoSided);
+    for (int i = 0; i < 3; ++i) {
+        user.Press(kCtrl | ImGuiKey_Y);
+    }
+    CHECK(TextOf(file) == glass);
+
+    // Undo does not overwrite what another program has written meanwhile.
+    std::ofstream(file, std::ios::binary) << R"({"tint": [1, 0, 0]})";
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(TextOf(file) == R"({"tint": [1, 0, 0]})");
+    user.Frames(kUntilNoticed);
+    CHECK(editor.renderer.FindMaterial(engine::Asset("materials/Cube.material"))->tint ==
+          Vec3{1, 0, 0});
+
+    // Dropping it on a field keeps the object in the Inspector.
+    user.Click("Sphere", "Hierarchy");
+    user.Drag(user.Where("Cube.material", "Project"), user.RowsAbove("Lit", 2)); // Material
+    CHECK(user.NameOfSelected() == "Sphere");
+    CHECK(materialOf("Sphere") == "materials/Cube.material");
+}
+
+TEST_CASE("an object becomes a prefab, and all copies follow it") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    CreateObject(editor, NewObject::Cube);
+    world.Get<engine::Name>(editor.selected).value = "Post: \"lamp\"";
+    user.TransformOf("Post: \"lamp\"").position = {3, 0, 0};
+    CreateObject(editor, NewObject::PointLight, editor.selected);
+    user.Frames(2);
+
+    // Drag it from the Hierarchy into the empty part of the Project panel.
+    const ImGuiWindow* panel = ImGui::FindWindowByName("Project");
+    user.Drag(user.Where("Post: \"lamp\"", "Hierarchy"),
+              {panel->InnerRect.Max.x - 60, panel->InnerRect.Max.y - 20});
+    const fs::path file = user.project / "prefabs" / "Post_ _lamp_.prefab";
+    REQUIRE(fs::exists(file));
+    const Entity first = editor.selected;
+    CHECK(user.TransformOf("Post: \"lamp\"").position == Vec3{3, 0, 0});
+    CHECK(engine::AssetName(world.Get<engine::PrefabLink>(first).source) ==
+          "prefabs/Post_ _lamp_.prefab");
+    user.Frames(70);
+    user.DoubleClick("Post_ _lamp_.prefab", "Project");
+    CHECK(user.NameOfSelected() == "Post: \"lamp\" 2");
+    const auto light = [&](std::size_t copy) -> engine::Light& {
+        return world.Get<engine::Light>(world.Children(world.Roots()[2 + copy])[0]);
+    };
+    REQUIRE(world.Roots().size() == 4);
+
+    // Each copy has a change of its own. Applying the first one must not touch
+    // what is different in the second.
+    light(0).intensity = 3.0f;
+    light(1).range = 2.0f;
+    editor.edited = true;
+    user.Frames(2);
+    const std::string before = user.Scene();
+    const std::string fileBefore = TextOf(file);
+    user.Click("Post: \"lamp\"", "Hierarchy");
+    user.Click("Apply", "Inspector");
+    CHECK(light(0).intensity == 3.0f);
+    CHECK(light(1).intensity == 3.0f);
+    CHECK(light(1).range == 2.0f);
+    CHECK(light(0).range == 8.0f);
+    CHECK(TextOf(file) != fileBefore);
+    const std::string after = user.Scene();
+
+    user.Press(kCtrl | ImGuiKey_Z); // the scene and the file together
+    CHECK(TextOf(file) == fileBefore);
+    CHECK(user.Scene() == before);
+    CHECK(light(0).intensity == 3.0f);
+    CHECK(light(1).intensity == 1.0f);
+    user.Press(kCtrl | ImGuiKey_Y);
+    CHECK(user.Scene() == after);
+    CHECK(light(1).intensity == 3.0f);
+
+    // One value goes back to that of the file.
+    editor.selected = world.Children(world.Roots()[3])[0];
+    user.Frames(2);
+    user.Click("Range", "Inspector", 1);
+    user.Click("Use the value of the file");
+    CHECK(light(1).range == 8.0f);
+
+    // A prefab cannot contain itself.
+    AddToScene(editor, engine::Asset("prefabs/Post_ _lamp_.prefab"), world.Roots()[2]);
+    user.Frames(2);
+    const std::string fileNow = TextOf(file);
+    editor.selected = world.Roots()[2];
+    user.Frames(2);
+    user.Click("Apply", "Inspector");
+    CHECK(TextOf(file) == fileNow);
+    CHECK(editor.message.find("cannot contain itself") != std::string::npos);
+    user.Click("Reset", "Inspector");
+    CHECK(world.Children(world.Roots()[2]).size() == 1);
+
+    user.Click("Unpack", "Inspector");
+    CHECK(world.Get<engine::PrefabLink>(world.Roots()[2]).source == AssetId::None);
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(world.Get<engine::PrefabLink>(world.Roots()[2]).source != AssetId::None);
+}
+
+TEST_CASE("import settings change the model in the scene") {
+    User user;
+    Editor& editor = user.editor;
+    CopyInto(user, "room.glb", "models/room.glb");
+    user.Frames(kUntilNoticed);
+    const engine::AssetId model = engine::Asset("models/room.glb");
+    AddToScene(editor, model);
+    editor.selected = kNoEntity;
+    user.Click("room.glb", "Project");
+    CHECK(editor.selectedFile == model);
+    const auto& info = *editor.library.InfoAbout(model);
+    CHECK(info.settings.scale == 1.0f);
+    const ImVec2 scale = user.Where("Scale", "Inspector");
+    user.Drag(scale, {scale.x + 60, scale.y});
+    const float changed = editor.library.InfoAbout(model)->settings.scale;
+    CHECK(changed > 1.0f);
+    CHECK(fs::exists(user.project / "models" / "room.glb.import"));
+    CHECK_FALSE(user.Find("room.glb.import", "Project").has_value());
+    CHECK(user.TransformOf("Wall").position.y == doctest::Approx(2.0f * changed));
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK_FALSE(fs::exists(user.project / "models" / "room.glb.import"));
+    CHECK(user.TransformOf("Wall").position.y == doctest::Approx(2.0f));
+    user.Press(kCtrl | ImGuiKey_Y);
+    CHECK(user.TransformOf("Wall").position.y == doctest::Approx(2.0f * changed));
+}
+
+TEST_CASE("files from anywhere can be dropped on the window") {
+    User user;
+    Editor& editor = user.editor;
+    ImportFiles(editor, {kAssets / "room.obj", kAssets / "checker.png"});
+    CHECK(editor.dialog == Dialog::None);
+    for (const char* name : {"models/room.obj", "models/room.mtl", "models/checker.png",
+                             "models/fence.png", "textures/checker.png"}) {
+        CHECK_MESSAGE(fs::exists(user.project / name), name);
+    }
+    CHECK(editor.selectedFile == engine::Asset("models/room.obj"));
+    user.Frames(kUntilNoticed);
+    CHECK(user.Find("room.obj", "Project").has_value());
+
+    ImportFiles(editor, {kAssets / "room.obj"}); // nothing is different
+    CHECK(editor.dialog == Dialog::None);
+
+    std::ofstream(user.project / "models" / "room.mtl") << "mine";
+    ImportFiles(editor, {kAssets / "room.obj"});
+    user.Frames(2);
+    REQUIRE(editor.dialog == Dialog::ReplaceFiles);
+    user.Click("Cancel");
+    CHECK(TextOf(user.project / "models" / "room.mtl") == "mine");
+    ImportFiles(editor, {kAssets / "room.obj"});
+    user.Frames(2);
+    user.Click("Replace");
+    CHECK(TextOf(user.project / "models" / "room.mtl") == TextOf(kAssets / "room.mtl"));
+
+    ImportFiles(editor, {"somewhere/room.blend"});
+    CHECK(editor.message.find("Export") != std::string::npos);
+    ImportFiles(editor, {"somewhere/notes.txt"});
+    CHECK(editor.message.find("cannot be used") != std::string::npos);
+    CHECK(editor.dialog == Dialog::None);
+}
+
+TEST_CASE("parts of a model keep their order, but can leave it") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    CopyInto(user, "room.glb", "models/room.glb");
+    AddToScene(editor, engine::Asset("models/room.glb"));
+    editor.selected = world.Find("Door");
+    editor.revealSelected = true;
+    user.Frames(3);
+    const std::string before = user.Scene();
+    const ImVec2 wall = user.Where("Wall", "Hierarchy");
+    user.Drag(user.Where("Door", "Hierarchy"), {wall.x, wall.y - 6});
+    CHECK(user.Scene() == before);
+    CHECK(editor.message.find("order") != std::string::npos);
+
+    const Vec3 place = world.WorldMatrix(world.Find("Door")).origin;
+    const ImVec2 camera = user.Where("Camera", "Hierarchy");
+    user.Drag(user.Where("Door", "Hierarchy"), {camera.x, camera.y - 6});
+    CHECK(world.Parent(world.Find("Door")) == kNoEntity);
+    CHECK(engine::Length(world.WorldMatrix(world.Find("Door")).origin - place) < 0.001f);
+    const std::string moved = user.Scene();
+    engine::SceneFromText(moved, world);
+    CHECK(user.Scene() == moved);
+    CHECK(world.Parent(world.Find("Door")) == kNoEntity);
 }
 
 TEST_CASE("the layout can be reset") {

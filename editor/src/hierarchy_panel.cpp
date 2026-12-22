@@ -5,15 +5,19 @@
 
 #include "imgui.h"
 
+#include "assets.h"
+#include "drag_and_drop.h"
 #include "objects.h"
 #include "place_in_tree.h"
 
+using engine::AssetId;
 using engine::Entity;
+using engine::FileKind;
 using engine::kNoEntity;
 
 namespace {
 
-constexpr const char* kDragType = "ENTITY";
+constexpr ImVec4 kPrefabColor{0.55f, 0.78f, 1.0f, 1.0f};
 
 // Changing the tree while it is being drawn is not safe, so the panel notes what
 // to do and does it at the end.
@@ -30,6 +34,11 @@ bool IsBelow(const engine::World& world, Entity entity, Entity parent) {
 }
 
 void Move(Editor& editor, Entity entity, Entity parent, Entity before) {
+    if (parent == editor.world.Parent(entity) && parent != kNoEntity &&
+        !editor.world.Get<engine::PrefabLink>(entity).key.empty()) {
+        editor.message = "The order inside a copy comes from its file.";
+        return;
+    }
     if (editor.world.SetParentInPlace(entity, parent, before)) {
         editor.selected = entity;
         editor.revealSelected = true;
@@ -43,19 +52,6 @@ Entity NextSibling(const engine::World& world, Entity entity) {
     return next != siblings.end() ? *next : kNoEntity;
 }
 
-// Returns the dragged entity while it is over the last item. `dropped` becomes
-// true when the mouse button is released.
-Entity DraggedEntity(bool& dropped) {
-    const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(
-        kDragType,
-        ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
-    if (!payload) {
-        return kNoEntity;
-    }
-    dropped = payload->IsDelivery();
-    return *static_cast<const Entity*>(payload->Data);
-}
-
 // Dropping on the edge of a row puts the entity between the rows, and dropping on
 // the middle makes it a child.
 void AcceptDrop(Editor& editor, Entity entity, bool open, Later& later) {
@@ -63,7 +59,7 @@ void AcceptDrop(Editor& editor, Entity entity, bool open, Later& later) {
         return;
     }
     bool dropped = false;
-    const Entity dragged = DraggedEntity(dropped);
+    const Entity dragged = AcceptEntity(dropped);
     if (dragged != kNoEntity) {
         const ImVec2 low = ImGui::GetItemRectMin();
         const ImVec2 high = ImGui::GetItemRectMax();
@@ -87,11 +83,23 @@ void AcceptDrop(Editor& editor, Entity entity, bool open, Later& later) {
             later = [&editor, dragged, parent, before] { Move(editor, dragged, parent, before); };
         }
     }
+    bool fileDropped = false;
+    if (const AssetId file = AcceptFile({FileKind::Model, FileKind::Prefab}, fileDropped);
+        fileDropped) {
+        later = [&editor, file, entity] { AddToScene(editor, file, entity); };
+    } else if (const AssetId look =
+                   AcceptFile({FileKind::Material, FileKind::Picture}, fileDropped);
+               fileDropped) {
+        SetMaterialOf(editor, entity, look);
+    }
     ImGui::EndDragDropTarget();
 }
 
-void DrawEntity(Editor& editor, Entity entity, Later& later) {
+// Parts of a model or prefab are blue. `partOfCopy` tells whether the parent is one.
+void DrawEntity(Editor& editor, Entity entity, bool partOfCopy, Later& later) {
     const auto& children = editor.world.Children(entity);
+    const auto& link = editor.world.Get<engine::PrefabLink>(entity);
+    partOfCopy = link.source != AssetId::None || (partOfCopy && !link.key.empty());
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (children.empty()) {
         flags |= ImGuiTreeNodeFlags_Leaf;
@@ -103,7 +111,10 @@ void DrawEntity(Editor& editor, Entity entity, Later& later) {
         ImGui::SetNextItemOpen(true);
     }
     const std::string& name = editor.world.Get<engine::Name>(entity).value;
+    ImGui::PushStyleColor(ImGuiCol_Text, partOfCopy ? kPrefabColor
+                                                    : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     const bool open = ImGui::TreeNodeEx("entity", flags, "%s", name.c_str());
+    ImGui::PopStyleColor();
     if (editor.revealSelected && entity == editor.selected && !ImGui::IsItemVisible()) {
         ImGui::SetScrollHereY();
     }
@@ -113,11 +124,7 @@ void DrawEntity(Editor& editor, Entity entity, Later& later) {
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         LookAtSelected(editor);
     }
-    if (ImGui::BeginDragDropSource()) {
-        ImGui::SetDragDropPayload(kDragType, &entity, sizeof(entity));
-        ImGui::TextUnformatted(name.c_str());
-        ImGui::EndDragDropSource();
-    }
+    DragEntity(editor.world, entity);
     AcceptDrop(editor, entity, open, later);
 
     if (ImGui::BeginPopupContextItem()) {
@@ -131,6 +138,11 @@ void DrawEntity(Editor& editor, Entity entity, Later& later) {
         if (ImGui::MenuItem("Delete")) {
             later = [&editor] { DeleteSelected(editor); };
         }
+        if (ImGui::MenuItem("Save as a prefab", nullptr, false, !editor.playing)) {
+            later = [&editor, entity] { MakePrefab(editor, entity); };
+        }
+        ImGui::SetItemTooltip("Saves this object in a file, to use it again anywhere.\n"
+                              "You can also drag it into the Project panel.");
         ImGui::Separator();
         if (ImGui::BeginMenu("Add child")) {
             // Adding is safe here: the lists that are being drawn are read again
@@ -144,7 +156,7 @@ void DrawEntity(Editor& editor, Entity entity, Later& later) {
         // Ask for the list every time, because "Add child" may just have grown it.
         for (std::size_t i = 0; i < editor.world.Children(entity).size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            DrawEntity(editor, editor.world.Children(entity)[i], later);
+            DrawEntity(editor, editor.world.Children(entity)[i], partOfCopy, later);
             ImGui::PopID();
         }
         ImGui::TreePop();
@@ -171,7 +183,7 @@ void DrawHierarchyPanel(Editor& editor) {
     const bool revealing = editor.revealSelected;
     for (std::size_t i = 0; i < editor.world.Roots().size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
-        DrawEntity(editor, editor.world.Roots()[i], later);
+        DrawEntity(editor, editor.world.Roots()[i], false, later);
         ImGui::PopID();
     }
     if (revealing) {
@@ -186,9 +198,14 @@ void DrawHierarchyPanel(Editor& editor) {
     }
     if (ImGui::BeginDragDropTarget()) {
         bool dropped = false;
-        const Entity dragged = DraggedEntity(dropped);
+        const Entity dragged = AcceptEntity(dropped);
         if (dropped) {
             later = [&editor, dragged] { Move(editor, dragged, kNoEntity, kNoEntity); };
+        }
+        bool fileDropped = false;
+        const AssetId file = AcceptFile({FileKind::Model, FileKind::Prefab}, fileDropped);
+        if (fileDropped) {
+            later = [&editor, file] { AddToScene(editor, file); };
         }
         ImGui::EndDragDropTarget();
     }

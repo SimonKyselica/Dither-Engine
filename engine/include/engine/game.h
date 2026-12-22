@@ -8,7 +8,7 @@ namespace engine {
 
 // Increase this when Game, World or a component changes shape. The editor then
 // refuses game libraries built against the old version instead of crashing.
-inline constexpr int kGameApiVersion = 4;
+inline constexpr int kGameApiVersion = 5;
 
 // The starting point of your game code.
 class Game {

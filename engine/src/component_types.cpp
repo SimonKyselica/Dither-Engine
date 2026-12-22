@@ -4,6 +4,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "json_text.h"
+
 namespace engine {
 namespace {
 
@@ -12,6 +14,7 @@ struct FieldOptions {
     float minimum = 0.0f;
     float maximum = 0.0f;
     std::vector<std::string> choices;
+    std::string oldName;
 };
 
 // Describes one field. `member` is a pointer to member, such as &Light::range:
@@ -36,6 +39,7 @@ Field Describe(std::string name, FieldKind kind, Member Object::*member,
         .dragSpeed = options.dragSpeed,
         .minimum = options.minimum,
         .maximum = options.maximum,
+        .oldName = std::move(options.oldName),
     };
 }
 
@@ -64,7 +68,8 @@ std::vector<ComponentType> DescribeAll() {
     types.push_back(DescribeComponent<MeshRenderer>(
         "MeshRenderer", {
                             Describe("mesh", FieldKind::Mesh, &MeshRenderer::mesh),
-                            Describe("texture", FieldKind::Texture, &MeshRenderer::texture),
+                            Describe("material", FieldKind::Material, &MeshRenderer::material,
+                                     {.oldName = "texture"}),
                             Describe("tint", FieldKind::Color, &MeshRenderer::tint),
                             Describe("lit", FieldKind::Bool, &MeshRenderer::lit),
                         }));
@@ -113,6 +118,49 @@ const std::vector<Field>& EnvironmentFields() {
                  {.dragSpeed = 0.1f, .minimum = 0.0f, .maximum = 1000.0f}),
     };
     return fields;
+}
+
+const std::vector<Field>& MaterialFields() {
+    static const std::vector<Field> fields = {
+        Describe("texture", FieldKind::Texture, &Material::texture),
+        Describe("tint", FieldKind::Color, &Material::tint),
+        // Same order as the enum.
+        Describe("blend", FieldKind::Choice, &Material::blend,
+                 {.choices = {"Solid", "Cutout", "Glass", "Glow"}}),
+        Describe("opacity", FieldKind::Float, &Material::opacity,
+                 {.dragSpeed = 0.01f, .minimum = 0.0f, .maximum = 1.0f}),
+        Describe("lit", FieldKind::Bool, &Material::lit),
+        Describe("twoSided", FieldKind::Bool, &Material::twoSided),
+    };
+    return fields;
+}
+
+const std::vector<Field>& ModelSettingsFields() {
+    static const std::vector<Field> fields = {
+        Describe("scale", FieldKind::Float, &ModelSettings::scale,
+                 {.dragSpeed = 0.01f, .minimum = 0.0001f, .maximum = 10000.0f}),
+        Describe("longestEdge", FieldKind::Float, &ModelSettings::longestEdge,
+                 {.minimum = 0.0f, .maximum = 1000.0f}),
+    };
+    return fields;
+}
+
+std::string FieldsToText(const std::vector<Field>& fields, const void* object) {
+    return ToReadableText(FieldsToJson(fields, object));
+}
+
+std::string FieldsFromText(std::string_view text, const std::vector<Field>& fields, void* object) {
+    std::string error;
+    const auto json = ParseJson(text, error);
+    if (!json) {
+        return error;
+    }
+    std::vector<std::string> problems;
+    ReadFields(*json, "The file", fields, object, problems);
+    for (const std::string& problem : problems) {
+        error += error.empty() ? problem : "\n" + problem;
+    }
+    return error;
 }
 
 } // namespace engine

@@ -1,0 +1,8 @@
+{
+  "texture": "",
+  "tint": [0.55, 0.8, 1.0],
+  "blend": "Glass",
+  "opacity": 0.45,
+  "lit": true,
+  "twoSided": true
+}

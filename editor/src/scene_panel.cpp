@@ -10,6 +10,7 @@
 
 #include "engine/camera_view.h"
 
+#include "drag_and_drop.h"
 #include "objects.h"
 #include "scene_overlay.h"
 
@@ -241,9 +242,8 @@ Icons DrawIcons(Editor& editor, const SceneOverlay& overlay) {
 }
 
 // Shows how far a light reaches and what a camera sees.
-void DrawSelection(Editor& editor, const SceneOverlay& overlay) {
+void DrawSelection(Editor& editor, Entity selected, const SceneOverlay& overlay) {
     World& world = editor.world;
-    const Entity selected = editor.selected;
     const Matrix4 placement = world.WorldMatrix(selected);
 
     const auto* object = world.TryGet<MeshRenderer>(selected);
@@ -283,6 +283,52 @@ void DrawSelection(Editor& editor, const SceneOverlay& overlay) {
     }
 }
 
+// --- Clicking and dropping --------------------------------------------------
+
+PickedObject UnderMouse(Editor& editor, const PicturePlace& place) {
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const Vec2 point{(mouse.x - place.corner.x) / place.size.x,
+                     (mouse.y - place.corner.y) / place.size.y};
+    return editor.renderer.Pick(editor.world, editor.camera.View(), editor.look, point,
+                                place.size.x / place.size.y);
+}
+
+// Where a dropped object goes: on the surface under the mouse, or in the air.
+Vec3 PlaceUnderMouse(Editor& editor, const PicturePlace& place) {
+    constexpr float kFarthest = 30.0f;
+    const CameraView& view = editor.camera.View();
+    const PickedObject hit = UnderMouse(editor, place);
+    if (hit.entity != kNoEntity && Length(hit.position - view.position) < kFarthest) {
+        return hit.position;
+    }
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const Vec2 point{(mouse.x - place.corner.x) / place.size.x,
+                     (mouse.y - place.corner.y) / place.size.y};
+    return view.position + view.DirectionThrough(point, place.size.x / place.size.y) * 5.0f;
+}
+
+// Takes files from the Project panel. Returns the object that a held material
+// would go to.
+Entity AcceptFiles(Editor& editor, const PicturePlace& place) {
+    Entity target = kNoEntity;
+    if (!ImGui::BeginDragDropTarget()) {
+        return target;
+    }
+    bool dropped = false;
+    if (const AssetId file = AcceptFile({FileKind::Model, FileKind::Prefab}, dropped); dropped) {
+        AddToScene(editor, file, kNoEntity, PlaceUnderMouse(editor, place));
+    }
+    if (const AssetId look = AcceptFile({FileKind::Material, FileKind::Picture}, dropped);
+        look != AssetId::None) {
+        target = UnderMouse(editor, place).entity;
+        if (dropped && target != kNoEntity) {
+            SetMaterialOf(editor, target, look);
+        }
+    }
+    ImGui::EndDragDropTarget();
+    return target;
+}
+
 } // namespace
 
 void DrawScenePanel(Editor& editor) {
@@ -303,29 +349,27 @@ void DrawScenePanel(Editor& editor) {
                                           place.pixelHeight, editor.scenePicture);
     ShowPicture(editor.scenePicture, place);
     editor.sceneHovered = ImGui::IsItemHovered();
+    const Entity dropTarget = AcceptFiles(editor, place);
 
     const ImVec2 end{place.corner.x + place.size.x, place.corner.y + place.size.y};
     ImGui::PushClipRect(place.corner, end, true);
     const SceneOverlay overlay(view, place.corner, place.size);
     const Icons icons = DrawIcons(editor, overlay);
     bool onHandles = false;
-    if (editor.world.IsValid(editor.selected)) {
-        DrawSelection(editor, overlay);
+    if (editor.world.IsValid(dropTarget)) {
+        DrawSelection(editor, dropTarget, overlay);
+    } else if (editor.world.IsValid(editor.selected)) {
+        DrawSelection(editor, editor.selected, overlay);
         onHandles = DrawHandles(editor, place);
     }
     ImGui::PopClipRect();
 
     if (editor.sceneHovered && !onHandles && !editor.camera.IsFlying() &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        const ImVec2 mouse = ImGui::GetMousePos();
-        const Vec2 point{(mouse.x - place.corner.x) / place.size.x,
-                         (mouse.y - place.corner.y) / place.size.y};
-        editor.selected = icons.nearest != kNoEntity
-                              ? icons.nearest
-                              : editor.renderer
-                                    .Pick(editor.world, view, editor.look, point,
-                                          place.size.x / place.size.y)
-                                    .entity;
+        const Entity clicked = icons.nearest != kNoEntity ? icons.nearest
+                                                          : UnderMouse(editor, place).entity;
+        editor.selected = WhatToSelect(editor, clicked);
+        editor.selectedFile = AssetId::None;
         editor.revealSelected = true;
     }
     ImGui::End();

@@ -1,11 +1,14 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "engine/api.h"
 #include "engine/camera_view.h"
 #include "engine/image.h"
+#include "engine/material.h"
 #include "engine/mesh.h"
 #include "engine/render_settings.h"
 #include "engine/world.h"
@@ -67,15 +70,39 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     // Copies data to the graphics card under the given name, replacing what had
-    // that name before. SetMesh returns false if the mesh is empty or has more
-    // than 65,536 vertices.
+    // that name before. SetMesh returns false if there is nothing to draw, or if
+    // one part has more than 65,536 vertices.
     //
     // Objects with a mesh that is not loaded are not drawn. A texture that is
     // not loaded shows up as a pink and black pattern.
+    ENGINE_API bool SetMesh(AssetId id, const std::vector<MeshPart>& parts);
     ENGINE_API bool SetMesh(AssetId id, const MeshData& data);
     ENGINE_API void SetTexture(AssetId id, ImageData image);
+    ENGINE_API void SetMaterial(AssetId id, const Material& material);
+    ENGINE_API void RemoveMesh(AssetId id);
+    ENGINE_API void RemoveTexture(AssetId id);
+    ENGINE_API void RemoveMaterial(AssetId id);
     ENGINE_API bool HasMesh(AssetId id) const;
     ENGINE_API bool HasTexture(AssetId id) const;
+    // Returns nullptr when it is not loaded.
+    ENGINE_API const Material* FindMaterial(AssetId id) const;
+
+    // Called before drawing for everything the world uses that is not loaded. It
+    // is called again every frame until the asset exists.
+    ENGINE_API void SetLoader(std::function<void(AssetId)> loader);
+
+    // The material an object is drawn with, whether it was chosen or comes with the
+    // mesh. For a mesh with several parts, this is the one of the first part.
+    ENGINE_API Material MaterialOf(const MeshRenderer& object);
+
+    // A loaded picture as an OpenGL texture, the way objects show it with these
+    // settings. The size is that of the file. Everything is 0 if it is not loaded.
+    struct TextureInfo {
+        unsigned int handle = 0;
+        int width = 0;
+        int height = 0;
+    };
+    ENGINE_API TextureInfo FindTexture(AssetId id, const RenderSettings& settings);
 
     // Returns nothing for a mesh that is not loaded.
     ENGINE_API std::optional<Bounds> MeshBounds(AssetId id) const;

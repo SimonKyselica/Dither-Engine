@@ -10,12 +10,14 @@ inline constexpr float kDegreesToRadians = kPi / 180.0f;
 struct Vec2 {
     float x = 0.0f;
     float y = 0.0f;
+    bool operator==(const Vec2&) const = default;
 };
 
 struct Vec3 {
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
+    bool operator==(const Vec3&) const = default;
 };
 
 constexpr Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }

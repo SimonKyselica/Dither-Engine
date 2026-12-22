@@ -1,18 +1,30 @@
 add_library(engine SHARED
     src/asset_id.cpp
+    src/asset_library.cpp
     src/basic_shapes.cpp
     src/camera_view.cpp
     src/component_types.cpp
+    src/files.cpp
     src/game_module.cpp
     src/image.cpp
+    src/import/gltf.cpp
+    src/import/model.cpp
+    src/import/obj.cpp
+    src/json_text.cpp
     src/log.cpp
     src/matrix.cpp
     src/mesh.cpp
+    src/prefab.cpp
     src/render/renderer.cpp
     src/scene_file.cpp
+    src/third_party.cpp
     src/world.cpp)
 
 target_include_directories(engine PUBLIC include PRIVATE src)
+# For the two header-only libraries in raylib's "external" folder, and for the
+# .obj reader. SYSTEM hides warnings about code that is not ours.
+target_include_directories(engine SYSTEM PRIVATE
+    ${raylib_SOURCE_DIR}/src ${tinyobjloader_SOURCE_DIR})
 target_compile_definitions(engine PRIVATE ENGINE_BUILDING)
 target_link_libraries(engine PUBLIC EnTT::EnTT PRIVATE raylib nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
 engine_configure_target(engine)

@@ -2,15 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
-#include <iterator>
-#include <system_error>
 #include <utility>
 
-#include <nlohmann/json.hpp>
-
 #include "engine/component_types.h"
+#include "engine/files.h"
 #include "engine/path_text.h"
+#include "engine/prefab.h"
+#include "json_text.h"
 
 namespace fs = std::filesystem;
 
@@ -20,94 +18,125 @@ namespace {
 // Increase this when old files can no longer be read as they are.
 constexpr int kSceneFormat = 1;
 
-// The usual JSON type with two changes: keys stay in the order they are added,
-// and numbers are floats. With doubles, 0.1 would be saved as
-// 0.10000000149011612.
-using Json = nlohmann::basic_json<nlohmann::ordered_map, std::vector, std::string, bool,
-                                  std::int64_t, std::uint64_t, float>;
-
 // --- Writing ----------------------------------------------------------------
+//
+// A normal entity:
+//   { "name": ..., "components": {...}, "children": [...] }
+//
+// A copy of a prefab. Its components are only the changed fields, "inside" holds
+// the changes to the entities within the prefab, and "children" is what was
+// added. The value null means that something was removed.
+//   { "name": ..., "prefab": "models/room.glb", "components": {...},
+//     "inside": { "Door": { "components": {...}, "inside": {...} } },
+//     "children": [...] }
 
-std::string ToText(const Json& value) {
-    // Text that is not valid UTF-8 is repaired instead of stopping the save.
-    return value.dump(-1, ' ', false, Json::error_handler_t::replace);
+Json EntityToJson(World& world, Entity entity);
+
+Json ComponentsToJson(World& world, Entity entity) {
+    Json components = Json::object();
+    for (const ComponentType& type : ComponentTypes()) {
+        if (const void* component = type.find(world, entity)) {
+            components[type.name] = FieldsToJson(type.fields, component);
+        }
+    }
+    return components;
 }
 
-// Writes one value per line, except that simple lists such as [0.0, 1.5, 0.0]
-// stay on a single line.
-void Write(const Json& value, int depth, std::string& out) {
-    const auto newLine = [&out](int level) {
-        out += '\n';
-        out.append(static_cast<std::size_t>(level) * 2, ' ');
-    };
-    const bool isObject = value.is_object();
-    if (!value.is_structured() || value.empty()) {
-        out += ToText(value);
-        return;
-    }
-    const bool oneLine = !isObject && std::none_of(value.begin(), value.end(), [](const Json& item) {
-        return item.is_structured();
-    });
-
-    out += isObject ? '{' : '[';
-    bool first = true;
-    for (auto item = value.begin(); item != value.end(); ++item) {
-        if (!first) {
-            out += oneLine ? ", " : ",";
+Json ChangedComponents(World& world, Entity entity, World& prefab, Entity original,
+                       bool keepTransform) {
+    Json components = Json::object();
+    for (const ComponentType& type : ComponentTypes()) {
+        const void* now = type.find(world, entity);
+        const void* before = type.find(prefab, original);
+        if (now && (!before || (keepTransform && type.name == "Transform"))) {
+            components[type.name] = FieldsToJson(type.fields, now);
+        } else if (now) {
+            Json changed = Json::object();
+            for (const Field& field : type.fields) {
+                if (field.get(now) != field.get(before)) {
+                    changed[field.name] = FieldToJson(field, now);
+                }
+            }
+            if (!changed.empty()) {
+                components[type.name] = std::move(changed);
+            }
+        } else if (before) {
+            components[type.name] = nullptr;
         }
-        first = false;
-        if (!oneLine) {
-            newLine(depth + 1);
-        }
-        if (isObject) {
-            out += ToText(Json(item.key())) + ": ";
-        }
-        Write(*item, depth + 1, out);
     }
-    if (!oneLine) {
-        newLine(depth);
-    }
-    out += isObject ? '}' : ']';
+    return components;
 }
 
-Json FieldToJson(const Field& field, const void* object) {
-    const FieldValue value = field.get(object);
-    switch (field.kind) {
-    case FieldKind::Bool:
-        return std::get<bool>(value);
-    case FieldKind::Float:
-        return std::get<float>(value);
-    case FieldKind::Vector:
-    case FieldKind::Color: {
-        const Vec3 v = std::get<Vec3>(value);
-        return Json::array({v.x, v.y, v.z});
-    }
-    case FieldKind::Choice:
-        // Saved by name, so the order in the code may change later.
-        return field.choices.at(static_cast<std::size_t>(std::get<int>(value)));
-    case FieldKind::Mesh:
-    case FieldKind::Texture:
-        return AssetName(std::get<AssetId>(value));
-    }
-    return nullptr;
+// Changes that fit nothing are saved again exactly as they were read.
+Json UnusedChanges(World& world, Entity entity) {
+    std::string ignored;
+    const std::string& unused = world.Get<PrefabLink>(entity).unused;
+    return unused.empty() ? Json::object() : ParseJson(unused, ignored).value_or(Json::object());
 }
 
-Json FieldsToJson(const std::vector<Field>& fields, const void* object) {
-    Json json = Json::object();
-    for (const Field& field : fields) {
-        json[field.name] = FieldToJson(field, object);
+// Adds an entry only if there is something to say.
+void AddTo(Json& json, const char* key, Json value, const Json& unused) {
+    if (const auto more = unused.find(key); more != unused.end()) {
+        AddMissing(value, *more);
     }
-    return json;
+    if (!value.empty()) {
+        json[key] = std::move(value);
+    }
+}
+
+// Adds everything that differs between an entity and its original.
+void WriteChanges(World& world, Entity entity, World& prefab, Entity original, bool isTop,
+                  Json& json) {
+    if (!isTop && world.Get<Name>(entity).value != prefab.Get<Name>(original).value) {
+        json["name"] = world.Get<Name>(entity).value;
+    }
+    const Json unused = UnusedChanges(world, entity);
+    AddTo(json, "components", ChangedComponents(world, entity, prefab, original, isTop), unused);
+
+    Json inside = Json::object();
+    std::vector<Entity> found;
+    for (const Entity child : prefab.Children(original)) {
+        const std::string& key = prefab.Get<PrefabLink>(child).key;
+        const Entity copy = ChildWithKey(world, entity, key);
+        if (copy == kNoEntity) {
+            inside[key] = nullptr;
+            continue;
+        }
+        found.push_back(copy);
+        Json changes = Json::object();
+        WriteChanges(world, copy, prefab, child, false, changes);
+        if (!changes.empty()) {
+            inside[key] = std::move(changes);
+        }
+    }
+    AddTo(json, "inside", std::move(inside), unused);
+
+    Json added = Json::array();
+    for (const Entity child : world.Children(entity)) {
+        if (std::find(found.begin(), found.end(), child) == found.end()) {
+            added.push_back(EntityToJson(world, child));
+        }
+    }
+    if (!added.empty()) {
+        json["children"] = std::move(added);
+    }
 }
 
 Json EntityToJson(World& world, Entity entity) {
     Json json;
     json["name"] = world.Get<Name>(entity).value;
-    Json& components = json["components"] = Json::object();
-    for (const ComponentType& type : ComponentTypes()) {
-        if (const void* component = type.find(world, entity)) {
-            components[type.name] = FieldsToJson(type.fields, component);
+    if (const AssetId source = world.Get<PrefabLink>(entity).source; source != AssetId::None) {
+        json["prefab"] = AssetName(source);
+        World* prefab = world.prefabs ? world.prefabs->FindPrefab(source) : nullptr;
+        if (prefab && !prefab->Roots().empty()) {
+            WriteChanges(world, entity, *prefab, prefab->Roots()[0], true, json);
+            return json;
         }
+        const Json unused = UnusedChanges(world, entity);
+        AddTo(json, "components", ComponentsToJson(world, entity), unused);
+        AddTo(json, "inside", Json::object(), unused);
+    } else {
+        json["components"] = ComponentsToJson(world, entity);
     }
     if (!world.Children(entity).empty()) {
         Json& children = json["children"] = Json::array();
@@ -122,7 +151,7 @@ Json EntityToJson(World& world, Entity entity) {
 
 class Reader {
 public:
-    Reader(World& world, std::vector<std::string>& warnings) : world_(world), warnings_(warnings) {}
+    Reader(World& world, SceneLoadResult& result) : world_(world), result_(result) {}
 
     void ReadEntities(const Json& list, Entity parent) {
         if (!list.is_array()) {
@@ -138,43 +167,82 @@ public:
         }
     }
 
-    void ReadFields(const Json& json, const std::string& typeName, const std::vector<Field>& fields,
-                    void* object) {
-        if (!json.is_object()) {
-            Warn(typeName + " is not an object");
-            return;
-        }
-        for (const auto& [key, value] : json.items()) {
-            const auto field = std::find_if(fields.begin(), fields.end(),
-                                            [&key](const Field& f) { return f.name == key; });
-            if (field == fields.end()) {
-                Warn(typeName + " has no field \"" + key + "\"");
-            } else if (!ReadField(value, *field, object)) {
-                Warn(typeName + "." + key + " has a value of the wrong kind");
-            }
-        }
-    }
-
-private:
     void ReadEntity(const Json& json, Entity parent) {
         const auto name = json.find("name");
         const bool hasName = name != json.end() && name->is_string();
-        const Entity entity =
-            world_.CreateEntity(hasName ? name->get<std::string>() : "Unnamed", parent);
+        const auto prefab = json.find("prefab");
+        const AssetId source = prefab != json.end() && prefab->is_string()
+                                   ? Asset(prefab->get<std::string>())
+                                   : AssetId::None;
+
+        Entity entity = source == AssetId::None ? kNoEntity : AddPrefab(world_, source, parent);
+        const bool isMissing = source != AssetId::None && entity == kNoEntity;
+        if (entity == kNoEntity) {
+            entity = world_.CreateEntity("Unnamed", parent);
+            world_.Get<PrefabLink>(entity).source = source;
+        }
+        if (hasName) {
+            world_.Get<Name>(entity).value = name->get<std::string>();
+        }
         const std::string outerEntity = std::exchange(entityName_, world_.Get<Name>(entity).value);
         if (!hasName) {
             Warn("the name is missing");
         }
+        if (isMissing) {
+            ReadMissingPrefab(json, entity);
+        }
         for (const auto& [key, value] : json.items()) {
-            if (key == "components") {
-                ReadComponents(value, entity);
-            } else if (key == "children") {
+            if (key == "children") {
                 ReadEntities(value, entity);
-            } else if (key != "name") {
+            } else if (key == "components") {
+                if (!isMissing) {
+                    ReadComponents(value, entity);
+                }
+            } else if (key == "inside" && source != AssetId::None) {
+                if (!isMissing) {
+                    ReadInside(value, entity);
+                }
+            } else if (key != "name" && key != "prefab") {
                 Warn("unknown entry \"" + key + "\"");
             }
         }
         entityName_ = outerEntity;
+    }
+
+    void ReadFields(const Json& json, const std::string& typeName, const std::vector<Field>& fields,
+                    void* object) {
+        std::vector<std::string> problems;
+        engine::ReadFields(json, typeName, fields, object, problems);
+        for (const std::string& problem : problems) {
+            Warn(problem);
+        }
+    }
+
+private:
+    // The file of this prefab does not exist now. Keeps all changes for later.
+    void ReadMissingPrefab(const Json& json, Entity entity) {
+        PrefabLink& link = world_.Get<PrefabLink>(entity);
+        Note(AssetName(link.source) + " is missing.");
+        Json unused = Json::object();
+        if (const auto components = json.find("components");
+            components != json.end() && components->is_object()) {
+            Json others = *components;
+            if (const auto transform = others.find("Transform"); transform != others.end()) {
+                Json only = Json::object();
+                only["Transform"] = *transform;
+                ReadComponents(only, entity);
+                others.erase("Transform");
+            }
+            if (!others.empty()) {
+                unused["components"] = std::move(others);
+            }
+        }
+        if (const auto inside = json.find("inside"); inside != json.end()) {
+            unused["inside"] = *inside;
+        }
+        if (!unused.empty()) {
+            link.unused = ToShortText(unused);
+        }
     }
 
     void ReadComponents(const Json& json, Entity entity) {
@@ -183,70 +251,95 @@ private:
             return;
         }
         for (const auto& [name, value] : json.items()) {
-            if (const ComponentType* type = FindComponentType(name)) {
-                ReadFields(value, name, type->fields, type->add(world_, entity));
-            } else {
+            const ComponentType* type = FindComponentType(name);
+            if (!type) {
                 Warn("unknown component \"" + name + "\"");
+            } else if (!value.is_null()) {
+                void* component = type->find(world_, entity);
+                ReadFields(value, name, type->fields,
+                           component ? component : type->add(world_, entity));
+            } else if (type->removable) {
+                type->remove(world_, entity);
             }
         }
     }
 
-    // Returns false, and changes nothing, if the value has the wrong kind.
-    static bool ReadField(const Json& json, const Field& field, void* object) {
-        switch (field.kind) {
-        case FieldKind::Bool:
-            if (!json.is_boolean()) {
-                return false;
-            }
-            field.set(object, json.get<bool>());
-            return true;
-        case FieldKind::Float:
-            if (!json.is_number()) {
-                return false;
-            }
-            field.set(object, json.get<float>());
-            return true;
-        case FieldKind::Vector:
-        case FieldKind::Color: {
-            const auto isNumber = [](const Json& item) { return item.is_number(); };
-            if (!json.is_array() || json.size() != 3 ||
-                !std::all_of(json.begin(), json.end(), isNumber)) {
-                return false;
-            }
-            field.set(object,
-                      Vec3{json[0].get<float>(), json[1].get<float>(), json[2].get<float>()});
-            return true;
+    // Applies changes to the entities within a copy of a prefab.
+    void ReadInside(const Json& json, Entity parent) {
+        if (!json.is_object()) {
+            Warn("\"inside\" is not an object");
+            return;
         }
-        case FieldKind::Choice: {
-            const auto choice = json.is_string() ? std::find(field.choices.begin(),
-                                                             field.choices.end(),
-                                                             json.get<std::string>())
-                                                 : field.choices.end();
-            if (choice == field.choices.end()) {
-                return false;
+        Json unused = Json::object();
+        for (const auto& [key, value] : json.items()) {
+            const Entity entity = ChildWithKey(world_, parent, key);
+            if (entity == kNoEntity) {
+                unused[key] = value;
+                if (!value.is_null()) {
+                    Note("the prefab or model no longer contains \"" + key +
+                         "\". Its changes are kept, but do nothing.");
+                }
+            } else if (value.is_null()) {
+                world_.DestroyEntity(entity);
+            } else if (!value.is_object()) {
+                Warn("the changes to \"" + key + "\" are not an object");
+            } else {
+                ReadChanges(value, entity);
             }
-            field.set(object, static_cast<int>(choice - field.choices.begin()));
-            return true;
         }
-        case FieldKind::Mesh:
-        case FieldKind::Texture:
-            if (!json.is_string()) {
-                return false;
-            }
-            field.set(object, Asset(json.get<std::string>()));
-            return true;
+        if (!unused.empty()) {
+            Json all = Json::object();
+            all["inside"] = std::move(unused);
+            world_.Get<PrefabLink>(parent).unused = ToShortText(all);
         }
-        return false;
     }
 
-    void Warn(const std::string& problem) {
-        warnings_.push_back(entityName_.empty() ? problem : entityName_ + ": " + problem);
+    void ReadChanges(const Json& json, Entity entity) {
+        for (const auto& [key, value] : json.items()) {
+            if (key == "name" && value.is_string()) {
+                world_.Get<Name>(entity).value = value.get<std::string>();
+            } else if (key == "components") {
+                ReadComponents(value, entity);
+            } else if (key == "inside") {
+                ReadInside(value, entity);
+            } else if (key == "children") {
+                ReadEntities(value, entity);
+            } else {
+                Warn("unknown entry \"" + key + "\"");
+            }
+        }
     }
+
+    std::string WithEntityName(const std::string& text) const {
+        return entityName_.empty() ? text : entityName_ + ": " + text;
+    }
+    void Warn(const std::string& problem) { result_.warnings.push_back(WithEntityName(problem)); }
+    void Note(const std::string& text) { result_.notes.push_back(WithEntityName(text)); }
 
     World& world_;
-    std::vector<std::string>& warnings_;
+    SceneLoadResult& result_;
     std::string entityName_; // the entity being read, for warnings
 };
+
+// Checks what scenes and prefabs have in common. Returns nothing and sets
+// `error` if the file cannot be used. `kind` is "scene" or "prefab".
+std::optional<Json> ParseFile(std::string_view text, const std::string& kind, std::string& error) {
+    auto json = ParseJson(text, error);
+    if (!json) {
+        return std::nullopt;
+    }
+    const auto format = json->is_object() ? json->find("format") : json->end();
+    if (!json->is_object() || format == json->end() || !format->is_number_integer()) {
+        error = "This is not a " + kind + " file.";
+        return std::nullopt;
+    }
+    if (format->get<std::int64_t>() != kSceneFormat) {
+        error = "This " + kind + " was made by a different version of the engine (format " +
+                ToShortText(*format) + ", expected " + std::to_string(kSceneFormat) + ").";
+        return std::nullopt;
+    }
+    return json;
+}
 
 } // namespace
 
@@ -258,82 +351,86 @@ std::string SceneToText(World& world) {
     for (const Entity entity : world.Roots()) {
         entities.push_back(EntityToJson(world, entity));
     }
-    std::string text;
-    Write(json, 0, text);
-    text += '\n';
-    return text;
+    return ToReadableText(json);
 }
 
 SceneLoadResult SceneFromText(std::string_view text, World& world) {
     SceneLoadResult result;
 
     // Check everything that can fail before touching the world.
-    Json json;
-    try {
-        json = Json::parse(text);
-    } catch (const Json::parse_error& problem) {
-        result.error = std::string("This is not valid JSON: ") + problem.what();
+    const auto json = ParseFile(text, "scene", result.error);
+    if (!json) {
         return result;
     }
-    const auto format = json.is_object() ? json.find("format") : json.end();
-    if (!json.is_object() || format == json.end() || !format->is_number_integer()) {
-        result.error = "This is not a scene file.";
-        return result;
-    }
-    if (format->get<std::int64_t>() != kSceneFormat) {
-        result.error = "This scene was made by a different version of the engine (format " +
-                       ToText(*format) + ", expected " + std::to_string(kSceneFormat) + ").";
-        return result;
-    }
-    const auto entities = json.find("entities");
-    if (entities == json.end() || !entities->is_array()) {
+    const auto entities = json->find("entities");
+    if (entities == json->end() || !entities->is_array()) {
         result.error = "This scene file has no list of entities.";
         return result;
     }
 
     world.Clear();
-    Reader reader(world, result.warnings);
-    if (const auto environment = json.find("environment"); environment != json.end()) {
+    Reader reader(world, result);
+    if (const auto environment = json->find("environment"); environment != json->end()) {
         reader.ReadFields(*environment, "environment", EnvironmentFields(), &world.environment);
     }
     reader.ReadEntities(*entities, kNoEntity);
     return result;
 }
 
+std::string PrefabToText(World& world, Entity entity) {
+    // A new version of a prefab begins with whatever the old version began with,
+    // and not with a copy of itself.
+    PrefabLink& link = world.Get<PrefabLink>(entity);
+    const AssetId source = link.source;
+    const AssetId edited = KindOfFile(AssetName(source)) == FileKind::Prefab ? source
+                                                                             : AssetId::None;
+    if (edited != AssetId::None) {
+        World* prefab = world.prefabs ? world.prefabs->FindPrefab(edited) : nullptr;
+        link.source = prefab && !prefab->Roots().empty()
+                          ? prefab->Get<PrefabLink>(prefab->Roots()[0]).source
+                          : AssetId::None;
+    }
+    // Where the object stands belongs to the scene and not to the prefab.
+    Transform& transform = world.Get<Transform>(entity);
+    const Transform placed = transform;
+    transform.position = {};
+    transform.rotation = {};
+
+    Json json;
+    json["format"] = kSceneFormat;
+    json["prefab"] = EntityToJson(world, entity);
+
+    world.Get<Transform>(entity) = placed;
+    world.Get<PrefabLink>(entity).source = source;
+    return ToReadableText(json);
+}
+
+SceneLoadResult PrefabFromText(std::string_view text, World& world) {
+    SceneLoadResult result;
+    const auto json = ParseFile(text, "prefab", result.error);
+    if (!json) {
+        return result;
+    }
+    const auto entity = json->find("prefab");
+    if (entity == json->end() || !entity->is_object()) {
+        result.error = "This prefab file has no object in it.";
+        return result;
+    }
+    world.Clear();
+    Reader(world, result).ReadEntity(*entity, kNoEntity);
+    return result;
+}
+
 bool SaveScene(World& world, const fs::path& file, std::string& error) {
-    // Write a second file first and then swap them. If the computer crashes
-    // halfway, the old scene is still there.
-    fs::path temporary = file;
-    temporary += ".tmp";
-    std::error_code code;
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        stream << SceneToText(world);
-        stream.close();
-        if (!stream) {
-            error = "Cannot write to " + PathText(temporary);
-            fs::remove(temporary, code);
-            return false;
-        }
-    }
-    fs::rename(temporary, file, code);
-    if (code) {
-        error = "Cannot replace " + PathText(file) + ": " + code.message();
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        return false;
-    }
-    error.clear();
-    return true;
+    return WriteWholeFile(file, SceneToText(world), error);
 }
 
 SceneLoadResult LoadScene(const fs::path& file, World& world) {
-    std::ifstream stream(file, std::ios::binary);
-    if (!stream) {
-        return {.error = "Cannot open scene " + PathText(file), .warnings = {}};
+    const auto text = ReadWholeFile(file);
+    if (!text) {
+        return {.error = "Cannot open scene " + PathText(file), .warnings = {}, .notes = {}};
     }
-    const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-    return SceneFromText(text, world);
+    return SceneFromText(*text, world);
 }
 
 } // namespace engine

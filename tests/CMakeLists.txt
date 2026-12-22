@@ -11,6 +11,8 @@ add_executable(engine_tests
     main.cpp
     game_module_tests.cpp
     image_tests.cpp
+    import_tests.cpp
+    prefab_tests.cpp
     scene_file_tests.cpp
     scene_math_tests.cpp
     world_tests.cpp)
@@ -19,6 +21,7 @@ target_include_directories(engine_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
 target_link_libraries(engine_tests PRIVATE engine doctest::doctest)
 target_compile_definitions(engine_tests PRIVATE
     SANDBOX_SCENE="${PROJECT_SOURCE_DIR}/projects/sandbox/scenes/test_room.scene"
+    TEST_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     TEST_GAME_V1="$<TARGET_FILE:test_game_v1>"
     TEST_GAME_V2="$<TARGET_FILE:test_game_v2>"
     TEST_NOT_A_GAME="$<TARGET_FILE:test_not_a_game>"
@@ -29,15 +32,19 @@ engine_configure_target(engine_tests)
 add_test(NAME engine_tests COMMAND engine_tests)
 
 # Needs a graphics card. Leave it out with: ctest --label-exclude gpu
-add_executable(render_tests doctest_implementation.cpp render_tests.cpp)
+add_executable(render_tests doctest_implementation.cpp asset_library_tests.cpp render_tests.cpp)
 target_link_libraries(render_tests PRIVATE engine raylib doctest::doctest)
+target_compile_definitions(render_tests PRIVATE
+    TEST_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 engine_configure_target(render_tests)
 add_test(NAME render_tests COMMAND render_tests)
 set_tests_properties(render_tests PROPERTIES LABELS gpu)
 
 add_executable(editor_tests doctest_implementation.cpp editor_tests.cpp)
 target_link_libraries(editor_tests PRIVATE editor_ui doctest::doctest)
-target_compile_definitions(editor_tests PRIVATE SANDBOX_GAME="$<TARGET_FILE:sandbox>")
+target_compile_definitions(editor_tests PRIVATE
+    SANDBOX_GAME="$<TARGET_FILE:sandbox>"
+    TEST_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 add_dependencies(editor_tests sandbox)
 engine_configure_target(editor_tests)
 add_test(NAME editor_tests COMMAND editor_tests)

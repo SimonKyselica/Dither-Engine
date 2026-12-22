@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
+#include <memory>
 #include <utility>
+
+#include "external/stb_image.h"
 
 namespace engine {
 namespace {
@@ -83,6 +87,26 @@ int AverageColor(const ColorBox& box) {
 }
 
 } // namespace
+
+std::optional<ImageData> DecodeImage(std::string_view bytes, std::string& error) {
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc* pixels = nullptr;
+    if (bytes.size() <= static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
+                                       static_cast<int>(bytes.size()), &width, &height, &channels,
+                                       4);
+    }
+    if (!pixels) {
+        error = "it is not a readable PNG, JPEG, TGA or BMP picture.";
+        return std::nullopt;
+    }
+    const std::unique_ptr<stbi_uc, void (*)(void*)> owner(pixels, stbi_image_free);
+    ImageData image(width, height);
+    std::copy_n(pixels, image.pixels.size(), image.pixels.begin());
+    return image;
+}
 
 ImageData ShrinkImage(const ImageData& image, int maxSize) {
     const int longest = std::max(image.width, image.height);

@@ -18,6 +18,8 @@ namespace engine {
 using Entity = entt::entity;
 inline constexpr Entity kNoEntity = entt::null;
 
+class PrefabSource;
+
 // Holds all entities of a scene, their components and their parents.
 //
 // ENGINE_API is on each function and not on the whole class, because exporting
@@ -31,6 +33,9 @@ public:
 
     Environment environment;
 
+    // Where copies of prefabs come from. See prefab.h.
+    PrefabSource* prefabs = nullptr;
+
     // New entities always get a Name and a Transform.
     ENGINE_API Entity CreateEntity(std::string name, Entity parent = kNoEntity);
 
@@ -41,6 +46,9 @@ public:
     // Copies an entity with all its components and everything below it. The copy
     // comes directly after the original.
     ENGINE_API Entity DuplicateEntity(Entity entity);
+
+    // The same for an entity of another world. The copy comes last.
+    ENGINE_API Entity CopyFrom(const World& other, Entity entity, Entity parent = kNoEntity);
 
     // Destroys all entities and resets the environment.
     ENGINE_API void Clear();
@@ -77,6 +85,10 @@ public:
     T& Get(Entity entity) {
         return registry_.get<T>(entity);
     }
+    template <Component T>
+    const T& Get(Entity entity) const {
+        return registry_.get<T>(entity);
+    }
 
     // Adds a component, or replaces it if the entity already has one.
     template <Component T>
@@ -109,7 +121,6 @@ private:
     };
 
     std::vector<Entity>& SiblingsBelow(Entity parent);
-    Entity CopyBelow(Entity entity, Entity parent);
 
     entt::registry registry_;
     std::vector<Entity> roots_;

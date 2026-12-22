@@ -1,7 +1,10 @@
 #include "engine/mesh.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
+#include <utility>
 
 namespace engine {
 
@@ -131,6 +134,118 @@ void AddCylinder(MeshData& mesh, Vec3 center, float radius, float height, int si
             } else {
                 mesh.indices.insert(mesh.indices.end(), {middle, current + 1, current});
             }
+        }
+    }
+}
+
+namespace {
+
+Vertex Middle(const Vertex& a, const Vertex& b) {
+    return {
+        .position = (a.position + b.position) * 0.5f,
+        .normal = Normalize(a.normal + b.normal),
+        .uv = {(a.uv.x + b.uv.x) * 0.5f, (a.uv.y + b.uv.y) * 0.5f},
+        .color = (a.color + b.color) * 0.5f,
+    };
+}
+
+} // namespace
+
+void SplitLongEdges(MeshData& mesh, float longest, float scale) {
+    using Triangle = std::array<std::uint32_t, 3>;
+    if (longest <= 0.0f || scale <= 0.0f) {
+        return;
+    }
+    const float limit = longest / scale;
+    std::vector<std::uint32_t> done;
+    std::vector<std::uint32_t> open = std::move(mesh.indices);
+    // Both triangles at an edge find the same new corner here.
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> middles;
+    while (!open.empty()) {
+        std::vector<std::uint32_t> next;
+        for (std::size_t i = 0; i + 2 < open.size(); i += 3) {
+            const Triangle corner{open[i], open[i + 1], open[i + 2]};
+            Triangle middle{}; // middle[n] lies between corner n and the next one
+            std::array<bool, 3> isLong{};
+            for (std::size_t n = 0; n < 3; ++n) {
+                const std::uint32_t a = corner[n];
+                const std::uint32_t b = corner[(n + 1) % 3];
+                isLong[n] =
+                    Length(mesh.vertices[a].position - mesh.vertices[b].position) > limit;
+                if (isLong[n]) {
+                    const auto [place, isNew] = middles.try_emplace(
+                        std::minmax(a, b), static_cast<std::uint32_t>(mesh.vertices.size()));
+                    if (isNew) {
+                        mesh.vertices.push_back(Middle(mesh.vertices[a], mesh.vertices[b]));
+                    }
+                    middle[n] = place->second;
+                }
+            }
+            const int count = isLong[0] + isLong[1] + isLong[2];
+            if (count == 0) {
+                done.insert(done.end(), corner.begin(), corner.end());
+            } else if (count == 3) {
+                next.insert(next.end(), {corner[0], middle[0], middle[2],   //
+                                         middle[0], corner[1], middle[1],   //
+                                         middle[2], middle[1], corner[2],   //
+                                         middle[0], middle[1], middle[2]});
+            } else if (count == 1) {
+                const std::size_t n = isLong[0] ? 0 : isLong[1] ? 1 : 2;
+                const std::uint32_t top = corner[(n + 2) % 3];
+                next.insert(next.end(), {corner[n], middle[n], top, //
+                                         middle[n], corner[(n + 1) % 3], top});
+            } else {
+                // Start after the short edge: both edges at `tip` are long.
+                const std::size_t shortEdge = !isLong[0] ? 0 : !isLong[1] ? 1 : 2;
+                const std::uint32_t left = corner[shortEdge];
+                const std::uint32_t right = corner[(shortEdge + 1) % 3];
+                const std::uint32_t tip = corner[(shortEdge + 2) % 3];
+                const std::uint32_t rightMiddle = middle[(shortEdge + 1) % 3];
+                const std::uint32_t leftMiddle = middle[(shortEdge + 2) % 3];
+                next.insert(next.end(), {left, right, rightMiddle,      //
+                                         left, rightMiddle, leftMiddle, //
+                                         leftMiddle, rightMiddle, tip});
+            }
+        }
+        open = std::move(next);
+    }
+    mesh.indices = std::move(done);
+}
+
+void MakeFlat(MeshData& mesh) {
+    MeshData flat;
+    flat.vertices.reserve(mesh.indices.size());
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        Vertex corners[3];
+        for (std::size_t n = 0; n < 3; ++n) {
+            corners[n] = mesh.vertices[mesh.indices[i + n]];
+        }
+        const Vec3 normal = Normalize(Cross(corners[1].position - corners[0].position,
+                                            corners[2].position - corners[0].position));
+        for (Vertex& corner : corners) {
+            corner.normal = normal;
+            flat.indices.push_back(static_cast<std::uint32_t>(flat.vertices.size()));
+            flat.vertices.push_back(corner);
+        }
+    }
+    mesh = std::move(flat);
+}
+
+void TransformMesh(MeshData& mesh, const Matrix4& matrix) {
+    const auto& [x, y, z] = matrix.axes;
+    const float volume = Dot(x, Cross(y, z));
+    // Normals need their own matrix, because they must stay at a right angle to
+    // the surface when it is stretched.
+    const float sign = volume < 0.0f ? -1.0f : 1.0f;
+    const Matrix4 normals{{Cross(y, z) * sign, Cross(z, x) * sign, Cross(x, y) * sign}, {}};
+    for (Vertex& vertex : mesh.vertices) {
+        vertex.position = matrix.Point(vertex.position);
+        vertex.normal = Normalize(normals.Direction(vertex.normal));
+    }
+    if (volume < 0.0f) {
+        // A mirrored triangle would face the wrong way.
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
         }
     }
 }

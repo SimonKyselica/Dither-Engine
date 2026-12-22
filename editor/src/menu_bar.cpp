@@ -11,6 +11,7 @@
 
 #include "engine/path_text.h"
 
+#include "assets.h"
 #include "objects.h"
 #include "project_panel.h"
 
@@ -253,6 +254,26 @@ void DrawSaveAs(Editor& editor) {
     }
 }
 
+void DrawReplaceFiles(Editor& editor) {
+    ImGui::TextUnformatted("The project already has different files with these names:");
+    for (const FileToCopy& copy : editor.filesToCopy) {
+        std::error_code ignored;
+        if (fs::exists(copy.to, ignored)) {
+            ImGui::BulletText("%s", engine::PathText(copy.to.filename()).c_str());
+        }
+    }
+    ImGui::TextUnformatted("Replacing them cannot be undone.");
+    ImGui::Spacing();
+    if (ImGui::Button("Replace")) {
+        CloseDialog(editor);
+        CopyFiles(editor);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+        CloseDialog(editor);
+    }
+}
+
 void DrawDialog(Editor& editor, Dialog dialog, const char* title, void (*draw)(Editor&)) {
     if (editor.dialog == dialog && !ImGui::IsPopupOpen(title)) {
         ImGui::OpenPopup(title);
@@ -305,4 +326,5 @@ void DrawMenuBar(Editor& editor) {
 void DrawDialogs(Editor& editor) {
     DrawDialog(editor, Dialog::UnsavedChanges, "Unsaved changes", DrawUnsavedChanges);
     DrawDialog(editor, Dialog::SaveAs, "Save scene as", DrawSaveAs);
+    DrawDialog(editor, Dialog::ReplaceFiles, "Replace files", DrawReplaceFiles);
 }

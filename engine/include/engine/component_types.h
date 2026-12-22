@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "engine/api.h"
+#include "engine/material.h"
+#include "engine/model.h"
 #include "engine/world.h"
 
 namespace engine {
@@ -16,7 +18,8 @@ namespace engine {
 // and scene files both read these descriptions, and Lua will later.
 
 // Decides how a field is shown and saved.
-enum class FieldKind { Bool, Float, Vector, Color, Choice, Mesh, Texture };
+// A Material can also be a picture, which is used as it is.
+enum class FieldKind { Bool, Float, Vector, Color, Choice, Mesh, Material, Texture };
 
 // A Choice is stored as the position in Field::choices.
 using FieldValue = std::variant<bool, float, Vec3, int, AssetId>;
@@ -31,6 +34,7 @@ struct Field {
     float dragSpeed = 0.05f; // how fast dragging changes a number
     float minimum = 0.0f;    // no limits when minimum and maximum are equal
     float maximum = 0.0f;
+    std::string oldName; // still understood in older files
 };
 
 struct ComponentType {
@@ -44,7 +48,7 @@ struct ComponentType {
     std::function<void(World&, Entity)> remove;
 };
 
-// Every component except Name, which all entities have anyway.
+// Every component except Name and PrefabLink, which all entities have anyway.
 ENGINE_API const std::vector<ComponentType>& ComponentTypes();
 
 // Returns nullptr when there is no such component.
@@ -52,5 +56,18 @@ ENGINE_API const ComponentType* FindComponentType(std::string_view name);
 
 // The fields of Environment.
 ENGINE_API const std::vector<Field>& EnvironmentFields();
+
+// The fields of Material and ModelSettings, which are saved in small files of
+// their own.
+ENGINE_API const std::vector<Field>& MaterialFields();
+ENGINE_API const std::vector<Field>& ModelSettingsFields();
+
+// The text of such a file.
+ENGINE_API std::string FieldsToText(const std::vector<Field>& fields, const void* object);
+
+// Sets the fields that are in the text and leaves the others alone. Returns what
+// was wrong, one line per problem, or an empty text.
+ENGINE_API std::string FieldsFromText(std::string_view text, const std::vector<Field>& fields,
+                                      void* object);
 
 } // namespace engine

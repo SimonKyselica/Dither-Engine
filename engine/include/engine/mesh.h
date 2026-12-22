@@ -4,7 +4,9 @@
 #include <vector>
 
 #include "engine/api.h"
+#include "engine/asset_id.h"
 #include "engine/math.h"
+#include "engine/matrix.h"
 
 namespace engine {
 
@@ -19,6 +21,12 @@ struct Vertex {
 struct MeshData {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
+};
+
+// The part of a mesh that has the same material everywhere.
+struct MeshPart {
+    MeshData data;
+    AssetId material = AssetId::None;
 };
 
 // Adds a flat rectangle. `corner` is its bottom left when you look at the front,
@@ -40,5 +48,18 @@ ENGINE_API void AddSphere(MeshData& mesh, Vec3 center, float radius, int sides, 
 
 // Adds an upright cylinder with a closed top and bottom.
 ENGINE_API void AddCylinder(MeshData& mesh, Vec3 center, float radius, float height, int sides);
+
+// Cuts triangles until no edge is longer than this, without changing the shape.
+// Light, fog and texture warping are worked out per corner, so a large wall with
+// only four corners would look wrong. Lengths are multiplied by `scale` first,
+// for meshes that will be shown larger. Triangles that share an edge are always
+// cut at the same point, so no gaps appear.
+ENGINE_API void SplitLongEdges(MeshData& mesh, float longest, float scale = 1.0f);
+
+// Gives every triangle its own corners, with normals that make it look flat.
+ENGINE_API void MakeFlat(MeshData& mesh);
+
+// Moves, turns and scales the corners themselves.
+ENGINE_API void TransformMesh(MeshData& mesh, const Matrix4& matrix);
 
 } // namespace engine

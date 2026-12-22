@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "imgui.h"
 #include "raylib.h"
@@ -17,9 +18,9 @@
 #include "engine/log.h"
 #include "engine/path_text.h"
 
+#include "assets.h"
 #include "editor_ui.h"
 #include "look_panel.h"
-#include "test_assets.h"
 
 namespace fs = std::filesystem;
 
@@ -68,7 +69,7 @@ bool ParseOptions(int argc, char** argv, Options& options) {
         } else {
             std::fprintf(stderr,
                          "Usage: editor [--project <folder>] [--scene <file>] [--game <library>]\n"
-                         "              [--play on|off] [--effects on|off] [--select <name>]\n"
+                         "              [--play on|off] [--effects on|off] [--select <object or file>]\n"
                          "              [--camera x,y,z,yaw,pitch] [--frames <count>]\n"
                          "              [--screenshot <file.png>]\n");
             return false;
@@ -77,6 +78,7 @@ bool ParseOptions(int argc, char** argv, Options& options) {
     if (options.scene.empty()) {
         options.scene = options.project / "scenes" / "test_room.scene";
     }
+    options.scene = fs::absolute(options.scene);
     return true;
 }
 
@@ -114,21 +116,39 @@ void SaveScreenshot(const std::string& file) {
     UnloadImage(image);
 }
 
+// Files that were dragged onto the window from the Finder or the Explorer.
+void TakeDroppedFiles(Editor& editor) {
+    if (!IsFileDropped()) {
+        return;
+    }
+    const FilePathList dropped = LoadDroppedFiles();
+    std::vector<fs::path> files;
+    for (unsigned int i = 0; i < dropped.count; ++i) {
+        files.push_back(engine::PathFromText(dropped.paths[i]));
+    }
+    UnloadDroppedFiles(dropped);
+    if (editor.dialog == Dialog::None) {
+        ImportFiles(editor, files);
+    }
+}
+
 int RunEditor(const Options& options) {
     Editor editor;
     editor.gameLibrary = options.gameLibrary;
-    editor.projectFolder = options.project;
     if (options.camera) {
         editor.camera.SetView(*options.camera);
     }
     SetAllEffects(editor.look, options.effects);
     engine::LoadBasicShapes(editor.renderer);
-    CreateTestAssets(editor.renderer);
+    OpenProject(editor, fs::absolute(options.project));
 
     NewScene(editor); // something to show if the scene file has a problem
     const bool gameLoaded = LoadGame(editor);
     const bool sceneOpened = OpenScene(editor, options.scene);
     editor.selected = editor.world.Find(options.select);
+    if (editor.selected == engine::kNoEntity && !options.select.empty()) {
+        SelectFile(editor, engine::Asset(options.select));
+    }
     editor.revealSelected = true;
     if (options.play) {
         StartPlaying(editor);
@@ -140,6 +160,7 @@ int RunEditor(const Options& options) {
                 AskToSaveBefore(editor, [](Editor& e) { e.quit = true; });
             }
         }
+        TakeDroppedFiles(editor);
         UpdateGame(editor, GetFrameTime());
         editor.camera.Update(editor.sceneHovered && editor.dialog == Dialog::None, GetFrameTime());
 

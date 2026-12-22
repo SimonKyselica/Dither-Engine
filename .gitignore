@@ -3,3 +3,6 @@ build/
 .vs/
 .vscode/
 CMakeUserPresets.json
+*.blend1
+__pycache__/
+*.tmp

@@ -13,7 +13,7 @@ namespace engine {
 //
 // To add a component: write its struct here, list it in AllComponents below, and
 // describe its fields in component_types.cpp. Saving, loading and the Inspector
-// then work by themselves.
+// then work by themselves. Name and PrefabLink are the exceptions.
 
 struct Name {
     std::string value;
@@ -28,7 +28,8 @@ struct Transform {
 
 struct MeshRenderer {
     AssetId mesh = AssetId::None;
-    AssetId texture = AssetId::None;
+    // A material file, or simply a picture. None means: what the mesh itself says.
+    AssetId material = AssetId::None;
     Vec3 tint{1.0f, 1.0f, 1.0f};
     bool lit = true; // false = always full brightness, for lamps and screens
 };
@@ -48,7 +49,17 @@ struct Camera {
     float fieldOfView = 60.0f; // degrees, from top to bottom
 };
 
-using AllComponents = std::tuple<Name, Transform, MeshRenderer, Light, Camera>;
+// Connects an entity with the prefab or model it was copied from. The engine
+// looks after this one by itself; see prefab.h.
+struct PrefabLink {
+    AssetId source = AssetId::None; // the file, for the top entity of a copy
+    std::string key;                // which entity of the file this one was
+    // Changes from the scene file that fit nothing in the prefab, as JSON. They
+    // are kept in case the missing object or file comes back.
+    std::string unused;
+};
+
+using AllComponents = std::tuple<Name, Transform, MeshRenderer, Light, Camera, PrefabLink>;
 
 namespace detail {
 template <typename T, typename List>

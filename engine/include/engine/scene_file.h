@@ -19,6 +19,9 @@ struct SceneLoadResult {
     // Saving the scene now would lose them.
     std::vector<std::string> warnings;
 
+    // Things worth knowing that are not lost, such as a missing prefab.
+    std::vector<std::string> notes;
+
     bool Ok() const { return error.empty(); }
 };
 

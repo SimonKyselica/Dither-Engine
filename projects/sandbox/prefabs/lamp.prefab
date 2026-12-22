@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "prefab": {
+    "name": "Lamp",
+    "prefab": "models/lamp.glb",
+    "components": {
+      "Transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "MeshRenderer": {
+        "tint": [1.0, 0.82, 0.58]
+      },
+      "Light": {
+        "type": "Point",
+        "color": [1.0, 0.82, 0.58],
+        "intensity": 2.6,
+        "range": 11.0
+      }
+    }
+  }
+}

@@ -4,8 +4,12 @@
 #include <cctype>
 #include <cmath>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "imgui.h"
+
+#include "engine/prefab.h"
 
 using namespace engine;
 
@@ -137,6 +141,57 @@ void CreateObject(Editor& editor, NewObject kind, Entity parent) {
     editor.edited = true;
 }
 
+void AddToScene(Editor& editor, AssetId file, Entity parent, std::optional<Vec3> position) {
+    World& world = editor.world;
+    if (parent == kNoEntity && !position) {
+        position = PointInFrontOfView(editor, world, false);
+    }
+    const Entity entity = AddPrefab(world, file, parent);
+    if (entity == kNoEntity) {
+        ShowError(editor, AssetName(file) + " cannot be used. The Console says why.");
+        return;
+    }
+    Name& name = world.Get<Name>(entity);
+    const std::string wanted = std::exchange(name.value, {}); // not its own neighbour
+    name.value = FreeName(world, parent, wanted);
+    Transform& transform = world.Get<Transform>(entity);
+    transform.position = position.value_or(Vec3{});
+    // Things with their origin in the middle, such as crates, must not sink into
+    // the floor.
+    if (const auto bounds = VisibleBounds(editor, entity); bounds && position) {
+        transform.position.y += std::max(0.0f, position->y - bounds->low.y);
+    }
+    editor.selected = entity;
+    editor.revealSelected = true;
+    editor.edited = true;
+    editor.message = "Added " + world.Get<Name>(entity).value;
+}
+
+void SetMaterialOf(Editor& editor, Entity entity, AssetId material) {
+    if (auto* object = editor.world.TryGet<MeshRenderer>(entity)) {
+        object->material = material;
+        editor.selected = entity;
+        editor.revealSelected = true;
+        editor.edited = true;
+    } else {
+        editor.message = "This object has no surface. Drop the file on one of its parts.";
+    }
+}
+
+Entity WhatToSelect(Editor& editor, Entity clicked) {
+    const auto original = FindOriginal(editor.world, clicked);
+    if (!original) {
+        return clicked;
+    }
+    for (Entity entity = editor.selected; editor.world.IsValid(entity);
+         entity = editor.world.Parent(entity)) {
+        if (entity == original->copy) {
+            return clicked;
+        }
+    }
+    return original->copy;
+}
+
 void DuplicateSelected(Editor& editor) {
     World& world = editor.world;
     if (!world.IsValid(editor.selected)) {
@@ -189,6 +244,24 @@ void DrawCreateMenu(Editor& editor, Entity parent) {
         if (ImGui::MenuItem(recipe.name)) {
             CreateObject(editor, recipe.kind, parent);
         }
+    }
+    ImGui::Separator();
+    if (ImGui::BeginMenu("Model or prefab")) {
+        bool any = false;
+        for (const FileKind kind : {FileKind::Prefab, FileKind::Model}) {
+            // A copy, because loading a file can change the list.
+            const std::vector<AssetId> files = editor.library.Files(kind);
+            for (const AssetId file : files) {
+                any = true;
+                if (ImGui::MenuItem(AssetName(file).c_str())) {
+                    AddToScene(editor, file, parent);
+                }
+            }
+        }
+        if (!any) {
+            ImGui::TextDisabled("Drop .glb, .gltf or .obj files on this window to add them.");
+        }
+        ImGui::EndMenu();
     }
 }
 

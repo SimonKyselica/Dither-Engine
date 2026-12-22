@@ -23,6 +23,7 @@ uniform float warp;     // 0 = correct textures, 1 = PS1
 uniform vec2 fogRange;  // start and end, or 0 to turn fog off
 
 uniform int useLighting;
+uniform float normalSign; // -1 when drawing the back of a surface
 uniform vec3 ambientColor;
 uniform int lightCount;
 uniform vec4 lightPositions[MAX_LIGHTS]; // w = 0: xyz is a direction instead
@@ -65,7 +66,7 @@ void main() {
     vec3 light = vec3(1.0);
     if (useLighting != 0) {
         vec3 worldPosition = (matModel * vec4(vertexPosition, 1.0)).xyz;
-        vec3 worldNormal = normalize(mat3(matNormal) * vertexNormal);
+        vec3 worldNormal = normalize(mat3(matNormal) * vertexNormal) * normalSign;
         light = LightAt(worldPosition, worldNormal);
     }
     float fog = 0.0;
@@ -89,20 +90,21 @@ in vec3 texCoord;
 in vec4 shade;
 
 uniform sampler2D texture0;
-uniform vec4 colDiffuse; // the object's tint
-uniform vec3 skyColor;
+uniform vec4 colDiffuse; // the tint, and the opacity in the last number
+uniform vec3 fogColor;
+uniform int cutout; // leave out see-through pixels
 
 out vec4 finalColor;
 
 void main() {
-    vec4 texel = texture(texture0, texCoord.xy / texCoord.z) * colDiffuse;
+    vec4 texel = texture(texture0, texCoord.xy / texCoord.z);
     // PS1 textures could have fully see-through pixels, for fences and leaves.
-    if (texel.a < 0.5) {
+    if (cutout != 0 && texel.a < 0.5) {
         discard;
     }
     vec4 blended = shade / texCoord.z;
-    vec3 color = min(texel.rgb * blended.rgb, vec3(1.0));
-    finalColor = vec4(mix(color, skyColor, blended.a), 1.0);
+    vec3 color = min(texel.rgb * colDiffuse.rgb * blended.rgb, vec3(1.0));
+    finalColor = vec4(mix(color, fogColor, blended.a), colDiffuse.a);
 }
 )glsl";
 

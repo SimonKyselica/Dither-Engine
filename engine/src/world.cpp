@@ -30,6 +30,7 @@ Entity World::CreateEntity(std::string name, Entity parent) {
     const Entity entity = registry_.create();
     registry_.emplace<Name>(entity, std::move(name));
     registry_.emplace<Transform>(entity);
+    registry_.emplace<PrefabLink>(entity);
     registry_.emplace<Family>(entity).parent = parent;
     SiblingsBelow(parent).push_back(entity);
     return entity;
@@ -47,10 +48,10 @@ void World::DestroyEntity(Entity entity) {
     registry_.destroy(doomed.begin(), doomed.end());
 }
 
-Entity World::CopyBelow(Entity entity, Entity parent) {
+Entity World::CopyFrom(const World& other, Entity entity, Entity parent) {
     const Entity copy = CreateEntity({}, parent);
     const auto copyComponent = [&]<typename T>(std::type_identity<T>) {
-        if (const T* component = registry_.try_get<T>(entity)) {
+        if (const T* component = other.registry_.try_get<T>(entity)) {
             // Copy it first: adding a component can move the others in memory.
             T value = *component;
             registry_.emplace_or_replace<T>(copy, std::move(value));
@@ -60,19 +61,21 @@ Entity World::CopyBelow(Entity entity, Entity parent) {
         (copyComponent(std::type_identity<T>{}), ...);
     }(static_cast<AllComponents*>(nullptr));
 
-    const std::vector<Entity> children = Children(entity); // a copy, for the same reason
+    const std::vector<Entity> children = other.Children(entity); // a copy, for the same reason
     for (const Entity child : children) {
-        CopyBelow(child, copy);
+        CopyFrom(other, child, copy);
     }
     return copy;
 }
 
 Entity World::DuplicateEntity(Entity entity) {
     const Entity parent = Parent(entity);
-    const Entity copy = CopyBelow(entity, parent);
+    const Entity copy = CopyFrom(*this, entity, parent);
     std::vector<Entity>& siblings = SiblingsBelow(parent);
     siblings.pop_back(); // the copy was added at the end
     siblings.insert(std::find(siblings.begin(), siblings.end(), entity) + 1, copy);
+    // Within a prefab, only the first one follows the original.
+    registry_.get<PrefabLink>(copy).key.clear();
     return copy;
 }
 

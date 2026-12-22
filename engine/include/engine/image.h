@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/api.h"
@@ -27,6 +30,10 @@ private:
                 static_cast<std::size_t>(x)) * 4;
     }
 };
+
+// Reads the contents of a PNG, JPEG, TGA or BMP file. Returns nothing and sets
+// `error` if that is not possible.
+ENGINE_API std::optional<ImageData> DecodeImage(std::string_view bytes, std::string& error);
 
 // Shrinks the image until neither side is longer than maxSize. The shape is
 // kept, and smaller images are returned unchanged.

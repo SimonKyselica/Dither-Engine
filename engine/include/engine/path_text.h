@@ -12,6 +12,12 @@ inline std::string PathText(const std::filesystem::path& path) {
     return {text.begin(), text.end()};
 }
 
+// The same with forward slashes on every system, for names saved in files.
+inline std::string GenericPathText(const std::filesystem::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return {text.begin(), text.end()};
+}
+
 // The opposite of PathText.
 inline std::filesystem::path PathFromText(const std::string& text) {
     return std::u8string(text.begin(), text.end());

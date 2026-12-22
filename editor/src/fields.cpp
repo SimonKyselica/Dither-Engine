@@ -1,0 +1,172 @@
+#include "fields.h"
+
+#include <cctype>
+
+#include "imgui.h"
+
+#include "drag_and_drop.h"
+
+using namespace engine;
+
+namespace {
+
+constexpr ImVec4 kChangedColor{1.0f, 0.75f, 0.35f, 1.0f};
+
+bool IsUsable(const Renderer& renderer, AssetId id, FieldKind kind) {
+    switch (kind) {
+    case FieldKind::Mesh:
+        return renderer.HasMesh(id);
+    case FieldKind::Material:
+        return renderer.FindMaterial(id) || renderer.HasTexture(id);
+    default:
+        return renderer.HasTexture(id);
+    }
+}
+
+bool DrawChoices(const std::vector<AssetId>& choices, AssetId& value) {
+    bool changed = false;
+    for (const AssetId id : choices) {
+        if (ImGui::Selectable(AssetName(id).c_str(), id == value)) {
+            value = id;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+// A list of meshes, materials or pictures. Files can also be dropped on it.
+bool DrawAssetField(Editor& editor, const char* label, AssetId& value, FieldKind kind) {
+    const char* none = kind == FieldKind::Material ? "From the model" : "None";
+    std::string current = value == AssetId::None ? none : AssetName(value);
+    if (value != AssetId::None) {
+        editor.library.Load(value);
+        if (!IsUsable(editor.renderer, value, kind)) {
+            current += " (missing)";
+        }
+    }
+    bool changed = false;
+    if (ImGui::BeginCombo(label, current.c_str())) {
+        if (ImGui::Selectable(none, value == AssetId::None)) {
+            value = AssetId::None;
+            changed = true;
+        }
+        if (kind == FieldKind::Material) {
+            changed |= DrawChoices(editor.library.Files(FileKind::Material), value);
+        }
+        if (kind != FieldKind::Mesh) {
+            changed |= DrawChoices(editor.library.Files(FileKind::Picture), value);
+        }
+        // Everything that is not a file of its own, such as the parts of a model.
+        std::vector<AssetId> parts;
+        for (std::size_t i = 1; i < AssetIdLimit(); ++i) {
+            const auto id = static_cast<AssetId>(i);
+            if (KindOfFile(AssetName(id)) == FileKind::Other &&
+                IsUsable(editor.renderer, id, kind)) {
+                parts.push_back(id);
+            }
+        }
+        changed |= DrawChoices(parts, value);
+        ImGui::EndCombo();
+    }
+    if (kind != FieldKind::Mesh && ImGui::BeginDragDropTarget()) {
+        bool dropped = false;
+        const AssetId file =
+            kind == FieldKind::Material
+                ? AcceptFile({FileKind::Material, FileKind::Picture}, dropped)
+                : AcceptFile({FileKind::Picture}, dropped);
+        if (dropped) {
+            value = file;
+            changed = true;
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return changed;
+}
+
+bool DrawValue(Editor& editor, const Field& field, FieldValue& value) {
+    const std::string label = Label(field.name);
+    switch (field.kind) {
+    case FieldKind::Bool:
+        return ImGui::Checkbox(label.c_str(), &std::get<bool>(value));
+    case FieldKind::Float:
+        return ImGui::DragFloat(label.c_str(), &std::get<float>(value), field.dragSpeed,
+                                field.minimum, field.maximum, "%.3f",
+                                ImGuiSliderFlags_ClampOnInput);
+    case FieldKind::Vector:
+        return ImGui::DragFloat3(label.c_str(), &std::get<Vec3>(value).x, field.dragSpeed);
+    case FieldKind::Color:
+        return ImGui::ColorEdit3(label.c_str(), &std::get<Vec3>(value).x,
+                                 ImGuiColorEditFlags_NoOptions); // right-click is used below
+    case FieldKind::Choice: {
+        int& choice = std::get<int>(value);
+        bool changed = false;
+        if (ImGui::BeginCombo(label.c_str(),
+                              field.choices[static_cast<std::size_t>(choice)].c_str())) {
+            for (std::size_t i = 0; i < field.choices.size(); ++i) {
+                const int index = static_cast<int>(i);
+                if (ImGui::Selectable(field.choices[i].c_str(), index == choice)) {
+                    choice = index;
+                    changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return changed;
+    }
+    case FieldKind::Mesh:
+    case FieldKind::Material:
+    case FieldKind::Texture:
+        return DrawAssetField(editor, label.c_str(), std::get<AssetId>(value), field.kind);
+    }
+    return false;
+}
+
+} // namespace
+
+std::string Label(const std::string& name) {
+    std::string label;
+    for (const char letter : name) {
+        const auto code = static_cast<unsigned char>(letter);
+        if (label.empty()) {
+            label += static_cast<char>(std::toupper(code));
+        } else if (std::isupper(code)) {
+            label += ' ';
+            label += static_cast<char>(std::tolower(code));
+        } else {
+            label += letter;
+        }
+    }
+    return label;
+}
+
+bool DrawFields(Editor& editor, const std::vector<Field>& fields, void* object,
+                const void* original) {
+    bool anyChanged = false;
+    ImGui::PushItemWidth(-110.0f); // leaves room for the labels
+    for (const Field& field : fields) {
+        FieldValue value = field.get(object);
+        const bool differs = original && value != field.get(original);
+        if (differs) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kChangedColor);
+        }
+        bool changed = DrawValue(editor, field, value);
+        if (differs) {
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("Different from the file it was copied from.\n"
+                                  "Right-click to use the value of the file again.");
+            if (ImGui::BeginPopupContextItem(field.name.c_str())) {
+                if (ImGui::MenuItem("Use the value of the file")) {
+                    value = field.get(original);
+                    changed = true;
+                }
+                ImGui::EndPopup();
+            }
+        }
+        if (changed) {
+            field.set(object, value);
+            anyChanged = true;
+        }
+    }
+    ImGui::PopItemWidth();
+    return anyChanged;
+}
