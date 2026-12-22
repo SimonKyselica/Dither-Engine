@@ -1,7 +1,7 @@
 name: Build
 
-# Windows builds on every push. Mac builds use up a private repo's free allowance
-# much faster, so they run only when started by hand: Actions > Build > Run workflow.
+# Builds on both systems for every push. This is free while the repo is public. If
+# it becomes private again, run the Mac job less often: its minutes cost the most.
 on:
   push:
   workflow_dispatch:
@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # Shows compiler errors on the run's summary page, not only in the log.
+      - run: echo "::add-matcher::.github/msvc-errors.json"
       - run: cmake --preset windows
       - run: cmake --build --preset windows-release --parallel
       # GitHub's computers have no graphics card, so skip the tests that draw.
@@ -30,7 +32,6 @@ jobs:
           retention-days: 7
 
   mac:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

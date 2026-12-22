@@ -27,7 +27,7 @@ engine_configure_target(engine_tests)
 add_test(NAME engine_tests COMMAND engine_tests)
 
 # Needs a graphics card. Leave it out with: ctest --label-exclude gpu
-add_executable(render_tests render_tests.cpp)
+add_executable(render_tests doctest_implementation.cpp render_tests.cpp)
 target_link_libraries(render_tests PRIVATE engine raylib doctest::doctest)
 engine_configure_target(render_tests)
 add_test(NAME render_tests COMMAND render_tests)

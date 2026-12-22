@@ -1,0 +1,28 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "msvc-compiler",
+      "pattern": [
+        {
+          "regexp": "^\\s*(?:\\d+>)?([^\\s(][^(]*)\\((\\d+)(?:,(\\d+))?\\)\\s*:\\s+(?:fatal\\s+)?(error|warning)\\s+([A-Z]+\\d+)\\s*:\\s*(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      ]
+    },
+    {
+      "owner": "msvc-linker",
+      "severity": "error",
+      "pattern": [
+        {
+          "regexp": "^\\s*(?:\\d+>)?(\\S.*?\\s*:\\s+(?:fatal\\s+)?error\\s+LNK\\d+\\s*:.*)$",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}

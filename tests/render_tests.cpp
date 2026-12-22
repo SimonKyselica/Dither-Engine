@@ -1,7 +1,6 @@
 // Draws small scenes and checks the resulting pixels. This needs a graphics
-// card, so it is a separate program that the online Windows build leaves out.
+// card, so it is a separate program that GitHub's builds leave out.
 
-#define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
 #include <array>

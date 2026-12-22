@@ -19,7 +19,7 @@ It is for your own games first. Learning how engines work is part of the point, 
 | Levels | Model in Blender, import as glTF, arrange and light in the editor |
 | Platforms | macOS and Windows from the start, Linux near the end |
 | Teamwork | Claude builds the engine and explains key parts; you write gameplay |
-| Code hosting | Private GitHub repo that also builds the Windows and Mac versions |
+| Code hosting | Public GitHub repo that also builds the Windows and Mac versions |
 
 ## Libraries
 
@@ -143,7 +143,6 @@ Multiplayer, running on a real PS1, visual scripting, level-drawing tools inside
 | Apple has deprecated OpenGL, which raylib uses on Mac | It has not been announced as removed. We keep drawing code in one part of the engine so it can be replaced |
 | A crash in your C++ code can also crash the editor | The editor saves a recovery copy of the scene before each Play |
 | macOS warns players about apps that are not signed | Fine for testing. Public release needs a paid Apple Developer account |
-| Automatic builds on a private repo have a monthly free limit, and Mac builds use it fastest | Build Windows on each push, Mac only before a milestone is finished |
 | The project grows too big to finish | Each milestone must be usable by itself, and new ideas wait until the current one is done |
 
 ## Needed from you
