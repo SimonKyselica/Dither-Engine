@@ -1,20 +1,21 @@
 #pragma once
 
 #include "engine/api.h"
+#include "engine/log.h"
 #include "engine/world.h"
 
 namespace engine {
 
 // Increase this when Game, World or a component changes shape. The editor then
 // refuses game libraries built against the old version instead of crashing.
-inline constexpr int kGameApiVersion = 3;
+inline constexpr int kGameApiVersion = 4;
 
 // The starting point of your game code.
 class Game {
 public:
     virtual ~Game() = default;
 
-    // Called once after the game library is loaded.
+    // Called once when the game starts, which is every time you press Play.
     virtual void OnStart(World&) {}
 
     // Called every frame. dt is the time since the last frame, in seconds.

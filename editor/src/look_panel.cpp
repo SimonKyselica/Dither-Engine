@@ -80,7 +80,10 @@ void SetAllEffects(RenderSettings& settings, bool enabled) {
 }
 
 void DrawLookPanel(RenderSettings& settings) {
-    ImGui::Begin("PS1 look");
+    if (!ImGui::Begin("PS1 look")) {
+        ImGui::End();
+        return;
+    }
     if (ImGui::Button("All on")) {
         SetAllEffects(settings, true);
     }

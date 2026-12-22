@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 
+#include "engine/api.h"
 #include "engine/components.h"
 #include "engine/math.h"
 
@@ -40,5 +42,16 @@ inline Matrix4 ToMatrix(const Transform& transform) {
              Vec3{sy * cx, -sx, cy * cx} * transform.scale.z},
             transform.position};
 }
+
+// The matrix that undoes this one, or nothing if that is impossible because the
+// object is squashed completely flat.
+ENGINE_API std::optional<Matrix4> Inverse(const Matrix4& matrix);
+
+// The rotation inside a matrix, in degrees. Several angles can mean the same
+// rotation; this returns the ones that are closest to `closeTo`.
+ENGINE_API Vec3 RotationOf(const Matrix4& matrix, Vec3 closeTo = {});
+
+// The opposite of ToMatrix.
+ENGINE_API Transform ToTransform(const Matrix4& matrix, Vec3 closeTo = {});
 
 } // namespace engine

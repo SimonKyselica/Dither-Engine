@@ -1,6 +1,9 @@
 #include "engine/world.h"
 
 #include <algorithm>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
 namespace engine {
 namespace {
@@ -44,6 +47,35 @@ void World::DestroyEntity(Entity entity) {
     registry_.destroy(doomed.begin(), doomed.end());
 }
 
+Entity World::CopyBelow(Entity entity, Entity parent) {
+    const Entity copy = CreateEntity({}, parent);
+    const auto copyComponent = [&]<typename T>(std::type_identity<T>) {
+        if (const T* component = registry_.try_get<T>(entity)) {
+            // Copy it first: adding a component can move the others in memory.
+            T value = *component;
+            registry_.emplace_or_replace<T>(copy, std::move(value));
+        }
+    };
+    [&]<typename... T>(std::tuple<T...>*) {
+        (copyComponent(std::type_identity<T>{}), ...);
+    }(static_cast<AllComponents*>(nullptr));
+
+    const std::vector<Entity> children = Children(entity); // a copy, for the same reason
+    for (const Entity child : children) {
+        CopyBelow(child, copy);
+    }
+    return copy;
+}
+
+Entity World::DuplicateEntity(Entity entity) {
+    const Entity parent = Parent(entity);
+    const Entity copy = CopyBelow(entity, parent);
+    std::vector<Entity>& siblings = SiblingsBelow(parent);
+    siblings.pop_back(); // the copy was added at the end
+    siblings.insert(std::find(siblings.begin(), siblings.end(), entity) + 1, copy);
+    return copy;
+}
+
 void World::Clear() {
     registry_.clear();
     roots_.clear();
@@ -66,15 +98,37 @@ Entity World::Find(std::string_view name) const {
     return kNoEntity;
 }
 
-bool World::SetParent(Entity entity, Entity parent) {
+bool World::SetParent(Entity entity, Entity parent, Entity before) {
     for (Entity above = parent; above != kNoEntity; above = Parent(above)) {
         if (above == entity) {
             return false;
         }
     }
+    if (before == entity) {
+        return true; // already there
+    }
     std::erase(SiblingsBelow(Parent(entity)), entity);
     registry_.get<Family>(entity).parent = parent;
-    SiblingsBelow(parent).push_back(entity);
+    std::vector<Entity>& siblings = SiblingsBelow(parent);
+    // When `before` is not one of them, this is the end of the list.
+    siblings.insert(std::find(siblings.begin(), siblings.end(), before), entity);
+    return true;
+}
+
+bool World::SetParentInPlace(Entity entity, Entity parent, Entity before) {
+    const Matrix4 placement = WorldMatrix(entity);
+    const Entity oldParent = Parent(entity);
+    if (!SetParent(entity, parent, before)) {
+        return false;
+    }
+    if (parent == oldParent) {
+        return true; // only the order changed, so keep the exact numbers
+    }
+    const auto toParent = Inverse(parent == kNoEntity ? Matrix4{} : WorldMatrix(parent));
+    if (toParent) {
+        Transform& transform = registry_.get<Transform>(entity);
+        transform = ToTransform(*toParent * placement, transform.rotation);
+    }
     return true;
 }
 

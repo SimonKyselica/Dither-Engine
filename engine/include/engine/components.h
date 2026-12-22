@@ -42,7 +42,13 @@ struct Light {
     float range = 8.0f; // Point lights only: the light fades to nothing here.
 };
 
-using AllComponents = std::tuple<Name, Transform, MeshRenderer, Light>;
+// The game is seen through the first entity in the Hierarchy that has a Camera. It
+// looks along its own -Z direction.
+struct Camera {
+    float fieldOfView = 60.0f; // degrees, from top to bottom
+};
+
+using AllComponents = std::tuple<Name, Transform, MeshRenderer, Light, Camera>;
 
 namespace detail {
 template <typename T, typename List>

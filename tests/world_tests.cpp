@@ -120,3 +120,79 @@ TEST_CASE("asset names keep their number") {
     CHECK(Asset("") == AssetId::None);
     CHECK(AssetName(AssetId::None).empty());
 }
+
+TEST_CASE("an entity can change its parent without moving") {
+    World world;
+    const Entity ship = world.CreateEntity("Ship");
+    world.Get<Transform>(ship) = {.position = {5, 0, 0}, .rotation = {0, 90, 0}, .scale = {2, 2, 2}};
+    const Entity box = world.CreateEntity("Box");
+    world.Get<Transform>(box) = {.position = {1, 2, 3}, .rotation = {10, 20, 30}};
+    const Matrix4 before = world.WorldMatrix(box);
+
+    REQUIRE(world.SetParentInPlace(box, ship));
+    const Matrix4 after = world.WorldMatrix(box);
+    CHECK(Length(after.origin - before.origin) < 0.0001f);
+    CHECK(Length(after.axes[0] - before.axes[0]) < 0.0001f);
+    CHECK(world.Get<Transform>(box).scale.x == doctest::Approx(0.5f));
+    CHECK_FALSE(world.SetParentInPlace(ship, box));
+
+    // Changing only the order keeps the numbers exactly.
+    const Entity other = world.CreateEntity("Other", ship);
+    const Vec3 rotation = world.Get<Transform>(box).rotation;
+    REQUIRE(world.SetParentInPlace(other, ship, box));
+    REQUIRE(world.SetParentInPlace(box, ship, other));
+    CHECK(world.Children(ship) == std::vector{box, other});
+    CHECK(world.Get<Transform>(box).rotation.x == rotation.x);
+
+    // A parent without any thickness cannot be undone. The numbers stay.
+    world.Get<Transform>(ship).scale = {0, 1, 1};
+    const Entity last = world.CreateEntity("Last");
+    world.Get<Transform>(last).position = {7, 7, 7};
+    REQUIRE(world.SetParentInPlace(last, ship));
+    CHECK(world.Get<Transform>(last).position.x == 7.0f);
+}
+
+TEST_CASE("an entity can be placed before another one") {
+    World world;
+    const Entity a = world.CreateEntity("A");
+    const Entity b = world.CreateEntity("B");
+    const Entity c = world.CreateEntity("C");
+    REQUIRE(world.SetParent(c, kNoEntity, a));
+    CHECK(world.Roots() == std::vector{c, a, b});
+    REQUIRE(world.SetParent(c, kNoEntity, c)); // before itself: nothing to do
+    CHECK(world.Roots() == std::vector{c, a, b});
+    REQUIRE(world.SetParent(c, a, b)); // B is not a child of A, so C comes last
+    CHECK(world.Children(a) == std::vector{c});
+    CHECK(world.Roots() == std::vector{a, b});
+}
+
+TEST_CASE("duplicating copies everything below an entity") {
+    World world;
+    const Entity room = world.CreateEntity("Room");
+    const Entity lamp = world.CreateEntity("Lamp", room);
+    world.CreateEntity("Door", room);
+    const Entity bulb = world.CreateEntity("Bulb", lamp);
+    world.Add(bulb, Light{.intensity = 3.0f});
+    world.Get<Transform>(lamp).position = {1, 2, 3};
+
+    const Entity copy = world.DuplicateEntity(lamp);
+
+    REQUIRE(world.Children(room).size() == 3);
+    CHECK(world.Children(room)[1] == copy); // directly after the original
+    CHECK(world.Get<Name>(copy).value == "Lamp");
+    CHECK(world.Get<Transform>(copy).position.y == 2.0f);
+    REQUIRE(world.Children(copy).size() == 1);
+    const Entity bulbCopy = world.Children(copy)[0];
+    CHECK(bulbCopy != bulb);
+    CHECK(world.Get<Light>(bulbCopy).intensity == 3.0f);
+    world.Get<Light>(bulbCopy).intensity = 1.0f;
+    CHECK(world.Get<Light>(bulb).intensity == 3.0f);
+
+    // Many copies, so that the components have to move in memory.
+    for (int i = 0; i < 200; ++i) {
+        world.DuplicateEntity(room);
+    }
+    CHECK(world.Roots().size() == 201);
+    CHECK(world.Get<Light>(world.Children(world.Children(world.Roots()[200])[0])[0]).intensity ==
+          3.0f);
+}

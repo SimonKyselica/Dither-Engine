@@ -34,4 +34,11 @@ ENGINE_API void AddQuad(MeshData& mesh, Vec3 corner, Vec3 right, Vec3 up, int ce
 // repeats uvPerUnit times per unit of length.
 ENGINE_API void AddBox(MeshData& mesh, Vec3 center, Vec3 size, float cellSize, float uvPerUnit);
 
+// Adds a round shape. `sides` is the number of parts around it, and `rings` the
+// number from top to bottom. The texture goes around it once.
+ENGINE_API void AddSphere(MeshData& mesh, Vec3 center, float radius, int sides, int rings);
+
+// Adds an upright cylinder with a closed top and bottom.
+ENGINE_API void AddCylinder(MeshData& mesh, Vec3 center, float radius, float height, int sides);
+
 } // namespace engine

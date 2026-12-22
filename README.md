@@ -34,30 +34,35 @@ ctest --preset windows
 .\build\windows\bin\Debug\editor.exe
 ```
 
-## Look around
+## Build a scene
 
-Hold the right mouse button over the Scene panel. Then look with the mouse and move with W, A, S and D. Q and E go down and up, Shift is faster, and the mouse wheel changes the speed.
+The editor works much like Unity. On Windows, use Ctrl where this says Cmd.
 
-The **PS1 look** panel switches each effect on and off. Point at an effect to see what it does.
+| To do this | Do that |
+|---|---|
+| Look around | Hold the right mouse button over the Scene panel. W, A, S and D move, Q and E go down and up, Shift is faster, and the wheel changes the speed |
+| Add an object | **Create** menu, or right-click an object to add a child |
+| Select | Click it in the Scene or the Hierarchy |
+| Move, rotate, scale | Press W, E or R, then drag the handles. Hold Cmd to snap |
+| Look at the selection | F, or double-click it in the Hierarchy |
+| Change its parent or order | Drag it in the Hierarchy: onto a row for a child, between rows for the order |
+| Copy, delete | Cmd+D, Delete |
+| Undo, redo | Cmd+Z, Cmd+Shift+Z |
+| Save | Cmd+S |
+| Play, stop | Cmd+P. Stop puts everything back as it was |
+
+The player sees the scene through the first object with a **Camera**. The **Environment** panel sets the sky, ambient light and fog of a scene, and the **PS1 look** panel switches each effect on and off.
+
+Scenes are in `projects/sandbox/scenes`. Double-click one in the Project panel to open it. They are plain text, so Git shows exactly what changed.
 
 ## Try changing game code
 
 1. Start the editor and leave it open.
 2. In `projects/sandbox/sandbox_game.cpp`, change `kSpinSpeed`.
-3. Run the build command again. The editor's Game code panel says a new build is ready.
-4. Press **Reload**, then **Play** in the menu bar.
+3. Run the build command again. **Load new build** appears in the editor's menu bar.
+4. Click it, then press **Play**.
 
-**Stop** puts everything back as it was before you pressed Play.
-
-## Scenes
-
-The editor opens `projects/sandbox/scenes/test_room.scene`. To open another file, start it with `--scene <file>`.
-
-- Click an entity in the **Hierarchy** to change it in the **Inspector**. Right-click it to add a child or delete it.
-- Children move, turn and scale with their parent.
-- Save with **File > Save scene** (Cmd+S, or Ctrl+S on Windows). There is no undo yet, but **Go back to the saved scene** loads the file again.
-
-Scene files are plain text, so Git shows exactly what changed.
+`engine::Log("text")` writes to the editor's Console.
 
 ## Folders
 
@@ -69,6 +74,6 @@ Scene files are plain text, so Git shows exactly what changed.
 | `tests` | Automatic tests |
 | `cmake` | Library versions and shared build settings |
 
-The `render_tests` program draws small scenes and checks the pixels, so it needs a graphics card. GitHub's build skips it; your own computers run it.
+`render_tests` draws small scenes and checks the pixels. `editor_tests` uses the editor with a pretend mouse and keyboard. Both need a graphics card, so GitHub skips them and your own computers run them.
 
 For fast, optimised builds, use the `mac-release` or `windows-release` preset for building and testing.

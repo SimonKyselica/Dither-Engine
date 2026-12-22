@@ -1,0 +1,349 @@
+#include "scene_panel.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+
+#include "imgui.h"
+#include "ImGuizmo.h"
+
+#include "engine/camera_view.h"
+
+#include "objects.h"
+#include "scene_overlay.h"
+
+using namespace engine;
+
+namespace {
+
+constexpr ImU32 kSelectionColor = IM_COL32(255, 150, 40, 255);
+constexpr float kIconSize = 9.0f;
+
+// Places the largest picture with the right shape in the middle of the panel.
+struct PicturePlace {
+    ImVec2 corner;
+    ImVec2 size;
+    int pixelWidth = 0;
+    int pixelHeight = 0;
+    bool visible = false;
+};
+
+PicturePlace PlacePicture(const RenderSettings& look) {
+    // High-resolution screens have several real pixels per layout point.
+    const float pixelsPerPoint = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+    const ImVec2 panel = ImGui::GetContentRegionAvail();
+    const auto width = static_cast<float>(look.width);
+    const auto height = static_cast<float>(look.height);
+    float scale = std::min(panel.x / width, panel.y / height) * pixelsPerPoint;
+    if (look.lowResolution && scale > 1.0f) {
+        // Whole numbers only, so that all the big pixels are the same size.
+        scale = std::floor(scale);
+    }
+    PicturePlace place;
+    place.size = {width * scale / pixelsPerPoint, height * scale / pixelsPerPoint};
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    place.corner = {start.x + std::floor((panel.x - place.size.x) * 0.5f),
+                    start.y + std::floor((panel.y - place.size.y) * 0.5f)};
+    place.pixelWidth = static_cast<int>(place.size.x * pixelsPerPoint);
+    place.pixelHeight = static_cast<int>(place.size.y * pixelsPerPoint);
+    place.visible = place.pixelWidth > 0 && place.pixelHeight > 0;
+    return place;
+}
+
+void ShowPicture(const Picture& picture, const PicturePlace& place) {
+    ImGui::SetCursorScreenPos(place.corner);
+    // Swapping top and bottom flips the picture the right way up.
+    ImGui::Image(static_cast<ImTextureID>(picture.Texture()), place.size, {0, 1}, {1, 0});
+}
+
+void ToolButton(Editor& editor, const char* label, Tool tool) {
+    const bool active = editor.tool == tool;
+    if (active) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    }
+    if (ImGui::Button(label)) {
+        editor.tool = tool;
+    }
+    if (active) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::SameLine();
+}
+
+void DrawToolbar(Editor& editor) {
+    ToolButton(editor, "Move (W)", Tool::Move);
+    ToolButton(editor, "Rotate (E)", Tool::Rotate);
+    ToolButton(editor, "Scale (R)", Tool::Scale);
+    ImGui::Checkbox("Own axes", &editor.localAxes);
+    ImGui::SetItemTooltip("The handles follow the object's own direction instead of the world's.");
+    ImGui::SameLine();
+    ImGui::Checkbox("Snap", &editor.snap);
+    ImGui::SetItemTooltip("Moves by 0.5, turns by 15 degrees and scales by 0.1.\n"
+                          "Hold Ctrl (Cmd on a Mac) to snap for a moment.");
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    ImGui::SetItemTooltip("Click an object to select it.\n"
+                          "Hold the right mouse button to look around, and fly with\n"
+                          "W A S D, Q down and E up. Shift is faster, the wheel sets the speed.\n"
+                          "F looks at the selected object. Delete removes it.");
+    ImGui::SameLine();
+    const RenderStats& stats = editor.stats;
+    ImGui::TextDisabled("%.0f FPS | %d objects, %d skipped | %d triangles",
+                        static_cast<double>(ImGui::GetIO().Framerate), stats.drawn, stats.skipped,
+                        stats.triangles);
+}
+
+// --- Handles ----------------------------------------------------------------
+
+using MatrixNumbers = std::array<float, 16>;
+
+MatrixNumbers ToNumbers(const Matrix4& m) {
+    const auto& [x, y, z] = m.axes;
+    return {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0,
+            m.origin.x, m.origin.y, m.origin.z, 1};
+}
+
+Matrix4 FromNumbers(const MatrixNumbers& m) {
+    return {{Vec3{m[0], m[1], m[2]}, Vec3{m[4], m[5], m[6]}, Vec3{m[8], m[9], m[10]}},
+            {m[12], m[13], m[14]}};
+}
+
+MatrixNumbers Perspective(const CameraView& view, float aspect) {
+    constexpr float kNear = 0.05f;
+    constexpr float kFar = 500.0f;
+    const float scale = 1.0f / std::tan(view.fieldOfView * 0.5f * kDegreesToRadians);
+    return {scale / aspect, 0, 0, 0, 0, scale, 0, 0, 0, 0, (kFar + kNear) / (kNear - kFar), -1,
+            0, 0, 2 * kFar * kNear / (kNear - kFar), 0};
+}
+
+float Ratio(float changed, float original) {
+    return original > 0.0f ? changed / original : 1.0f;
+}
+
+// Returns true while the mouse is over the handles or drags them.
+bool DrawHandles(Editor& editor, const PicturePlace& place) {
+    World& world = editor.world;
+    const CameraView& view = editor.camera.View();
+    const Matrix4 before = world.WorldMatrix(editor.selected);
+    const auto toView = Inverse(view.Placement());
+    if (!toView) {
+        return false;
+    }
+
+    ImGuizmo::SetDrawlist();
+    ImGuizmo::SetRect(place.corner.x, place.corner.y, place.size.x, place.size.y);
+    ImGuizmo::SetGizmoSizeClipSpace(0.16f); // easier to hit than the usual 0.1
+    ImGuizmo::Enable(!editor.camera.IsFlying());
+    const MatrixNumbers viewNumbers = ToNumbers(*toView);
+    const MatrixNumbers projection = Perspective(view, place.size.x / place.size.y);
+    MatrixNumbers matrix = ToNumbers(before);
+
+    ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
+    float step = 0.5f;
+    if (editor.tool == Tool::Rotate) {
+        operation = ImGuizmo::ROTATE;
+        step = 15.0f;
+    } else if (editor.tool == Tool::Scale) {
+        operation = ImGuizmo::SCALE;
+        step = 0.1f;
+    }
+    const float steps[] = {step, step, step};
+    const bool snap = editor.snap || ImGui::GetIO().KeyCtrl;
+    if (ImGuizmo::Manipulate(viewNumbers.data(), projection.data(), operation,
+                             editor.localAxes ? ImGuizmo::LOCAL : ImGuizmo::WORLD, matrix.data(),
+                             nullptr, snap ? steps : nullptr)) {
+        const Matrix4 after = FromNumbers(matrix);
+        const Entity parent = world.Parent(editor.selected);
+        const auto toParent = Inverse(parent == kNoEntity ? Matrix4{} : world.WorldMatrix(parent));
+        Transform& transform = world.Get<Transform>(editor.selected);
+        // Each tool changes only its own numbers. Taking all of them from the
+        // matrix would slowly add small errors to the others.
+        if (toParent && editor.tool == Tool::Move) {
+            transform.position = toParent->Point(after.origin);
+        } else if (toParent && editor.tool == Tool::Rotate) {
+            Matrix4 local = *toParent * after;
+            // A mirrored object has axes that point backwards. That is part of
+            // its scale and not of its rotation.
+            const float signs[] = {transform.scale.x, transform.scale.y, transform.scale.z};
+            for (int axis = 0; axis < 3; ++axis) {
+                local.axes[axis] = local.axes[axis] * (signs[axis] < 0.0f ? -1.0f : 1.0f);
+            }
+            transform.rotation = RotationOf(local, transform.rotation);
+        } else if (editor.tool == Tool::Scale) {
+            Vec3& scale = transform.scale;
+            scale.x *= Ratio(Length(after.axes[0]), Length(before.axes[0]));
+            scale.y *= Ratio(Length(after.axes[1]), Length(before.axes[1]));
+            scale.z *= Ratio(Length(after.axes[2]), Length(before.axes[2]));
+        }
+        editor.edited = true;
+    }
+    return ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+}
+
+// --- Lights, cameras and the selection --------------------------------------
+
+ImU32 Tinted(Vec3 color) {
+    const auto byte = [](float value) {
+        return static_cast<int>(std::clamp(value, 0.0f, 1.0f) * 255.0f);
+    };
+    return IM_COL32(byte(color.x), byte(color.y), byte(color.z), 255);
+}
+
+struct Icons {
+    Entity nearest = kNoEntity; // the icon under the mouse
+    float distance = kIconSize * 1.4f;
+
+    void Add(Entity entity, ImVec2 position) {
+        const ImVec2 mouse = ImGui::GetMousePos();
+        const float away = std::hypot(mouse.x - position.x, mouse.y - position.y);
+        if (away < distance) {
+            distance = away;
+            nearest = entity;
+        }
+    }
+};
+
+// Lights and cameras are invisible, so they get an icon to click on.
+Icons DrawIcons(Editor& editor, const SceneOverlay& overlay) {
+    Icons icons;
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    World& world = editor.world;
+    const auto outline = [&](Entity entity) {
+        return entity == editor.selected ? kSelectionColor : IM_COL32(0, 0, 0, 200);
+    };
+    for (auto [entity, light] : world.View<Light>().each()) {
+        if (const auto at = overlay.ToScreen(world.WorldMatrix(entity).origin)) {
+            for (int ray = 0; ray < 8; ++ray) {
+                const float angle = static_cast<float>(ray) * kPi / 4.0f;
+                const ImVec2 direction{std::cos(angle), std::sin(angle)};
+                list.AddLine({at->x + direction.x * 6, at->y + direction.y * 6},
+                             {at->x + direction.x * kIconSize, at->y + direction.y * kIconSize},
+                             outline(entity), 2.0f);
+            }
+            list.AddCircleFilled(*at, 5.0f, Tinted(light.color));
+            list.AddCircle(*at, 5.0f, outline(entity), 0, 1.5f);
+            icons.Add(entity, *at);
+        }
+    }
+    for (auto [entity, camera] : world.View<engine::Camera>().each()) {
+        if (const auto at = overlay.ToScreen(world.WorldMatrix(entity).origin)) {
+            const ImVec2 low{at->x - 8, at->y - 5};
+            const ImVec2 high{at->x + 4, at->y + 5};
+            list.AddRectFilled(low, high, IM_COL32(230, 230, 230, 255), 2.0f);
+            list.AddRect(low, high, outline(entity), 2.0f, 0, 1.5f);
+            list.AddTriangleFilled({at->x + 4, at->y}, {at->x + 9, at->y - 4},
+                                   {at->x + 9, at->y + 4}, IM_COL32(230, 230, 230, 255));
+            icons.Add(entity, *at);
+        }
+    }
+    return icons;
+}
+
+// Shows how far a light reaches and what a camera sees.
+void DrawSelection(Editor& editor, const SceneOverlay& overlay) {
+    World& world = editor.world;
+    const Entity selected = editor.selected;
+    const Matrix4 placement = world.WorldMatrix(selected);
+
+    const auto* object = world.TryGet<MeshRenderer>(selected);
+    const auto box = object ? editor.renderer.MeshBounds(object->mesh) : std::nullopt;
+    if (box) {
+        overlay.Box(placement, *box, kSelectionColor);
+    } else if (const auto around = VisibleBounds(editor, selected)) {
+        overlay.Box({}, *around, IM_COL32(255, 150, 40, 130));
+    }
+
+    if (const auto* light = world.TryGet<Light>(selected)) {
+        const Vec3 center = placement.origin;
+        if (light->type == Light::Type::Point) {
+            const Vec3 x{light->range, 0, 0}, y{0, light->range, 0}, z{0, 0, light->range};
+            const ImU32 color = IM_COL32(255, 230, 120, 130);
+            overlay.Circle(center, x, y, color);
+            overlay.Circle(center, y, z, color);
+            overlay.Circle(center, z, x, color);
+        } else {
+            const Vec3 end = center - Normalize(placement.axes[2]) * 2.0f;
+            overlay.Line(center, end, IM_COL32(255, 230, 120, 255));
+        }
+    }
+    if (world.TryGet<engine::Camera>(selected)) {
+        const CameraView view = ViewFrom(world, selected);
+        const float aspect =
+            static_cast<float>(editor.look.width) / static_cast<float>(editor.look.height);
+        Vec3 corners[4];
+        const Vec2 points[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        for (int i = 0; i < 4; ++i) {
+            corners[i] = view.position + view.DirectionThrough(points[i], aspect) * 2.0f;
+        }
+        for (int i = 0; i < 4; ++i) {
+            overlay.Line(view.position, corners[i], kSelectionColor);
+            overlay.Line(corners[i], corners[(i + 1) % 4], kSelectionColor);
+        }
+    }
+}
+
+} // namespace
+
+void DrawScenePanel(Editor& editor) {
+    editor.sceneHovered = false;
+    if (!ImGui::Begin("Scene")) {
+        ImGui::End(); // hidden behind the Game panel, so do not draw the scene
+        return;
+    }
+    HandleObjectKeys(editor);
+    DrawToolbar(editor);
+    const PicturePlace place = PlacePicture(editor.look);
+    if (!place.visible) {
+        ImGui::End();
+        return;
+    }
+    const CameraView& view = editor.camera.View();
+    editor.stats = editor.renderer.Render(editor.world, view, editor.look, place.pixelWidth,
+                                          place.pixelHeight, editor.scenePicture);
+    ShowPicture(editor.scenePicture, place);
+    editor.sceneHovered = ImGui::IsItemHovered();
+
+    const ImVec2 end{place.corner.x + place.size.x, place.corner.y + place.size.y};
+    ImGui::PushClipRect(place.corner, end, true);
+    const SceneOverlay overlay(view, place.corner, place.size);
+    const Icons icons = DrawIcons(editor, overlay);
+    bool onHandles = false;
+    if (editor.world.IsValid(editor.selected)) {
+        DrawSelection(editor, overlay);
+        onHandles = DrawHandles(editor, place);
+    }
+    ImGui::PopClipRect();
+
+    if (editor.sceneHovered && !onHandles && !editor.camera.IsFlying() &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const ImVec2 mouse = ImGui::GetMousePos();
+        const Vec2 point{(mouse.x - place.corner.x) / place.size.x,
+                         (mouse.y - place.corner.y) / place.size.y};
+        editor.selected = icons.nearest != kNoEntity
+                              ? icons.nearest
+                              : editor.renderer
+                                    .Pick(editor.world, view, editor.look, point,
+                                          place.size.x / place.size.y)
+                                    .entity;
+        editor.revealSelected = true;
+    }
+    ImGui::End();
+}
+
+void DrawGamePanel(Editor& editor) {
+    if (!ImGui::Begin("Game")) {
+        ImGui::End();
+        return;
+    }
+    const Entity camera = FindCamera(editor.world);
+    const PicturePlace place = PlacePicture(editor.look);
+    if (camera == kNoEntity) {
+        ImGui::TextWrapped("This scene has no Camera. Add one with Create > Camera.");
+    } else if (place.visible) {
+        editor.renderer.Render(editor.world, ViewFrom(editor.world, camera), editor.look,
+                               place.pixelWidth, place.pixelHeight, editor.gamePicture);
+        ShowPicture(editor.gamePicture, place);
+    }
+    ImGui::End();
+}

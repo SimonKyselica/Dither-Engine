@@ -1,94 +1,166 @@
 #include "editor.h"
 
-#include <algorithm>
 #include <system_error>
-#include <vector>
+#include <utility>
 
+#include "engine/log.h"
 #include "engine/path_text.h"
 #include "engine/scene_file.h"
-#include "raylib.h"
 
 using engine::Entity;
 using engine::kNoEntity;
 
+namespace fs = std::filesystem;
+
 namespace {
 
-const std::vector<Entity>& Siblings(engine::World& world, Entity parent) {
-    return parent == kNoEntity ? world.Roots() : world.Children(parent);
+void ShowError(Editor& editor, const std::string& error) {
+    editor.message = error;
+    engine::LogError(error);
 }
 
-// Loading a scene gives all entities new IDs. To keep the selection, remember
-// its place in the tree: "third at the top, then the first child".
-std::vector<std::size_t> PlaceInTree(engine::World& world, Entity entity) {
-    std::vector<std::size_t> place;
-    while (world.IsValid(entity)) {
-        const Entity parent = world.Parent(entity);
-        const auto& siblings = Siblings(world, parent);
-        const auto position = std::find(siblings.begin(), siblings.end(), entity);
-        place.insert(place.begin(), static_cast<std::size_t>(position - siblings.begin()));
-        entity = parent;
-    }
-    return place;
-}
-
-Entity EntityAt(engine::World& world, const std::vector<std::size_t>& place) {
-    Entity entity = kNoEntity;
-    for (const std::size_t index : place) {
-        const auto& siblings = Siblings(world, entity);
-        if (index >= siblings.size()) {
-            return kNoEntity;
-        }
-        entity = siblings[index];
-    }
-    return entity;
-}
-
-} // namespace
-
-void LoadGame(Editor& editor) {
-    if (!editor.module.Load(editor.gameLibrary, editor.gameError)) {
-        TraceLog(LOG_ERROR, "%s", editor.gameError.c_str());
-    }
-}
-
-bool OpenScene(Editor& editor) {
-    StopPlaying(editor); // in case the file cannot be opened
-    const auto place = PlaceInTree(editor.world, editor.selected);
-    const engine::SceneLoadResult result = engine::LoadScene(editor.sceneFile, editor.world);
+// Loads a scene file and keeps the selection if it can.
+bool ReadScene(Editor& editor, const fs::path& file) {
+    const auto place = FindPlace(editor.world, editor.selected);
+    const engine::SceneLoadResult result = engine::LoadScene(file, editor.world);
     if (!result.Ok()) {
-        editor.message = result.error;
-        TraceLog(LOG_ERROR, "%s", result.error.c_str());
+        ShowError(editor, result.error);
         return false;
     }
-    editor.sceneOpened = true;
     editor.selected = EntityAt(editor.world, place);
-    editor.message = "Opened " + engine::PathText(editor.sceneFile.filename());
+    editor.message = "Opened " + engine::PathText(file.filename());
     for (const std::string& warning : result.warnings) {
-        TraceLog(LOG_WARNING, "%s", warning.c_str());
+        engine::LogWarning(warning);
     }
     if (!result.warnings.empty()) {
         editor.message += " with " + std::to_string(result.warnings.size()) +
-                          " problem(s), see the terminal. Saving would lose those parts.";
+                          " problem(s), see the Console. Saving would lose those parts.";
     }
     return true;
 }
 
-void SaveScene(Editor& editor) {
+} // namespace
+
+bool LoadGame(Editor& editor) {
+    StopPlaying(editor);
+    std::string error;
+    if (!editor.module.Load(editor.gameLibrary, error)) {
+        ShowError(editor, error);
+        return false;
+    }
+    editor.message = "Loaded " + engine::PathText(editor.gameLibrary.filename());
+    return true;
+}
+
+bool OpenScene(Editor& editor, const fs::path& file) {
+    StopPlaying(editor);
+    if (!ReadScene(editor, file)) {
+        return false;
+    }
+    editor.selected = kNoEntity;
+    editor.sceneFile = file;
+    editor.edited = false;
+    editor.history.Start(editor.world);
+    return true;
+}
+
+void NewScene(Editor& editor) {
+    StopPlaying(editor);
+    engine::World& world = editor.world;
+    world.Clear();
+    editor.selected = kNoEntity;
+
+    // Without a camera and a light, a new game would only show darkness.
+    const Entity camera = world.CreateEntity("Camera");
+    world.Add<engine::Camera>(camera);
+    world.Get<engine::Transform>(camera) = {.position = {0, 2, 8}, .rotation = {-8, 0, 0}};
+    const Entity sun = world.CreateEntity("Sun");
+    world.Add(sun, engine::Light{.type = engine::Light::Type::Directional});
+    world.Get<engine::Transform>(sun) = {.position = {0, 5, 0}, .rotation = {-50, 30, 0}};
+
+    editor.sceneFile.clear();
+    editor.edited = false;
+    editor.history.Start(world);
+    editor.message = "New scene";
+}
+
+void RevertToSavedScene(Editor& editor) {
+    if (editor.sceneFile.empty()) {
+        return;
+    }
+    StopPlaying(editor);
+    CommitEdits(editor);
+    if (ReadScene(editor, editor.sceneFile)) {
+        editor.history.Commit(editor.world, editor.selected);
+        editor.history.MarkSaved();
+    }
+}
+
+bool SaveSceneAs(Editor& editor, const fs::path& file) {
     if (editor.playing) {
         editor.message = "Press Stop before saving.";
-        return;
+        return false;
     }
-    std::error_code ignored;
-    if (!editor.sceneOpened && std::filesystem::exists(editor.sceneFile, ignored)) {
-        editor.message = "Not saved: this would replace a scene that could not be opened.";
-        return;
-    }
+    std::error_code ignored; // SaveScene reports the problem
+    fs::create_directories(file.parent_path(), ignored);
     std::string error;
-    if (engine::SaveScene(editor.world, editor.sceneFile, error)) {
-        editor.message = "Saved " + engine::PathText(editor.sceneFile.filename());
-    } else {
-        editor.message = error;
-        TraceLog(LOG_ERROR, "%s", error.c_str());
+    if (!engine::SaveScene(editor.world, file, error)) {
+        ShowError(editor, error);
+        return false;
+    }
+    CommitEdits(editor);
+    editor.history.MarkSaved();
+    editor.sceneFile = file;
+    editor.nextProjectScan = 0.0; // show the new file right away
+    editor.message = "Saved " + engine::PathText(file.filename());
+    return true;
+}
+
+bool SaveScene(Editor& editor) {
+    if (!editor.playing && editor.sceneFile.empty()) {
+        editor.dialog = Dialog::SaveAs;
+        return false;
+    }
+    return SaveSceneAs(editor, editor.sceneFile);
+}
+
+void AskToSaveBefore(Editor& editor, std::function<void(Editor&)> action) {
+    StopPlaying(editor);
+    CommitEdits(editor);
+    if (editor.history.IsSaved()) {
+        action(editor);
+        return;
+    }
+    editor.afterSaving = std::move(action);
+    editor.dialog = Dialog::UnsavedChanges;
+}
+
+void CommitEdits(Editor& editor) {
+    if (!editor.playing) {
+        editor.history.Commit(editor.world, editor.selected);
+    }
+    editor.edited = false;
+}
+
+void Undo(Editor& editor) {
+    if (editor.playing) {
+        return;
+    }
+    CommitEdits(editor);
+    if (editor.history.CanUndo()) {
+        editor.selected = editor.history.Undo(editor.world);
+        editor.revealSelected = true;
+    }
+}
+
+void Redo(Editor& editor) {
+    if (editor.playing) {
+        return;
+    }
+    CommitEdits(editor);
+    if (editor.history.CanRedo()) {
+        editor.selected = editor.history.Redo(editor.world);
+        editor.revealSelected = true;
     }
 }
 
@@ -96,8 +168,10 @@ void StartPlaying(Editor& editor) {
     if (editor.playing || !editor.module.GetGame()) {
         return;
     }
+    CommitEdits(editor);
     editor.sceneBeforePlay = engine::SceneToText(editor.world);
     editor.playing = true;
+    editor.panelToFront = "Game";
     editor.module.RestartGame();
     editor.module.GetGame()->OnStart(editor.world);
 }
@@ -107,7 +181,9 @@ void StopPlaying(Editor& editor) {
         return;
     }
     editor.playing = false;
-    const auto place = PlaceInTree(editor.world, editor.selected);
+    editor.edited = false;
+    editor.panelToFront = "Scene";
+    const auto place = FindPlace(editor.world, editor.selected);
     engine::SceneFromText(editor.sceneBeforePlay, editor.world);
     editor.selected = EntityAt(editor.world, place);
 }

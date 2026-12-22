@@ -1,21 +1,96 @@
 #include "hierarchy_panel.h"
 
+#include <algorithm>
+#include <functional>
+
 #include "imgui.h"
+
+#include "objects.h"
+#include "place_in_tree.h"
 
 using engine::Entity;
 using engine::kNoEntity;
 
 namespace {
 
-// Changing the tree while it is being drawn is not safe, so the panel notes what
-// was clicked and does it at the end.
-struct Clicked {
-    bool create = false;
-    Entity parentOfNew = kNoEntity;
-    Entity destroy = kNoEntity;
-};
+constexpr const char* kDragType = "ENTITY";
 
-void DrawEntity(Editor& editor, Entity entity, Clicked& clicked) {
+// Changing the tree while it is being drawn is not safe, so the panel notes what
+// to do and does it at the end.
+using Later = std::function<void()>;
+
+bool IsBelow(const engine::World& world, Entity entity, Entity parent) {
+    while (world.IsValid(entity)) {
+        entity = world.Parent(entity);
+        if (entity == parent && entity != kNoEntity) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Move(Editor& editor, Entity entity, Entity parent, Entity before) {
+    if (editor.world.SetParentInPlace(entity, parent, before)) {
+        editor.selected = entity;
+        editor.revealSelected = true;
+        editor.edited = true;
+    }
+}
+
+Entity NextSibling(const engine::World& world, Entity entity) {
+    const auto& siblings = ChildrenOf(world, world.Parent(entity));
+    const auto next = std::find(siblings.begin(), siblings.end(), entity) + 1;
+    return next != siblings.end() ? *next : kNoEntity;
+}
+
+// Returns the dragged entity while it is over the last item. `dropped` becomes
+// true when the mouse button is released.
+Entity DraggedEntity(bool& dropped) {
+    const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(
+        kDragType,
+        ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+    if (!payload) {
+        return kNoEntity;
+    }
+    dropped = payload->IsDelivery();
+    return *static_cast<const Entity*>(payload->Data);
+}
+
+// Dropping on the edge of a row puts the entity between the rows, and dropping on
+// the middle makes it a child.
+void AcceptDrop(Editor& editor, Entity entity, bool open, Later& later) {
+    if (!ImGui::BeginDragDropTarget()) {
+        return;
+    }
+    bool dropped = false;
+    const Entity dragged = DraggedEntity(dropped);
+    if (dragged != kNoEntity) {
+        const ImVec2 low = ImGui::GetItemRectMin();
+        const ImVec2 high = ImGui::GetItemRectMax();
+        const float where = (ImGui::GetMousePos().y - low.y) / (high.y - low.y);
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+
+        Entity parent = editor.world.Parent(entity);
+        Entity before = kNoEntity;
+        if (where < 0.25f) {
+            before = entity;
+            list.AddLine(low, {high.x, low.y}, color, 2.0f);
+        } else if (where > 0.75f && !open) {
+            before = NextSibling(editor.world, entity);
+            list.AddLine({low.x, high.y}, high, color, 2.0f);
+        } else {
+            parent = entity;
+            list.AddRect(low, high, color, 0.0f, 0, 2.0f);
+        }
+        if (dropped) {
+            later = [&editor, dragged, parent, before] { Move(editor, dragged, parent, before); };
+        }
+    }
+    ImGui::EndDragDropTarget();
+}
+
+void DrawEntity(Editor& editor, Entity entity, Later& later) {
     const auto& children = editor.world.Children(entity);
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (children.empty()) {
@@ -24,26 +99,52 @@ void DrawEntity(Editor& editor, Entity entity, Clicked& clicked) {
     if (entity == editor.selected) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
+    if (editor.revealSelected && IsBelow(editor.world, editor.selected, entity)) {
+        ImGui::SetNextItemOpen(true);
+    }
     const std::string& name = editor.world.Get<engine::Name>(entity).value;
     const bool open = ImGui::TreeNodeEx("entity", flags, "%s", name.c_str());
+    if (editor.revealSelected && entity == editor.selected && !ImGui::IsItemVisible()) {
+        ImGui::SetScrollHereY();
+    }
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         editor.selected = entity;
     }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        LookAtSelected(editor);
+    }
+    if (ImGui::BeginDragDropSource()) {
+        ImGui::SetDragDropPayload(kDragType, &entity, sizeof(entity));
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::EndDragDropSource();
+    }
+    AcceptDrop(editor, entity, open, later);
+
     if (ImGui::BeginPopupContextItem()) {
         editor.selected = entity;
-        if (ImGui::MenuItem("Add child")) {
-            clicked.create = true;
-            clicked.parentOfNew = entity;
+        if (ImGui::MenuItem("Look at (F)")) {
+            LookAtSelected(editor);
+        }
+        if (ImGui::MenuItem("Duplicate")) {
+            later = [&editor] { DuplicateSelected(editor); };
         }
         if (ImGui::MenuItem("Delete")) {
-            clicked.destroy = entity;
+            later = [&editor] { DeleteSelected(editor); };
+        }
+        ImGui::Separator();
+        if (ImGui::BeginMenu("Add child")) {
+            // Adding is safe here: the lists that are being drawn are read again
+            // for every row.
+            DrawCreateMenu(editor, entity);
+            ImGui::EndMenu();
         }
         ImGui::EndPopup();
     }
     if (open) {
-        for (std::size_t i = 0; i < children.size(); ++i) {
+        // Ask for the list every time, because "Add child" may just have grown it.
+        for (std::size_t i = 0; i < editor.world.Children(entity).size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            DrawEntity(editor, children[i], clicked);
+            DrawEntity(editor, editor.world.Children(entity)[i], later);
             ImGui::PopID();
         }
         ImGui::TreePop();
@@ -53,23 +154,46 @@ void DrawEntity(Editor& editor, Entity entity, Clicked& clicked) {
 } // namespace
 
 void DrawHierarchyPanel(Editor& editor) {
-    Clicked clicked;
-    ImGui::Begin("Hierarchy");
-    if (ImGui::Button("Add entity")) {
-        clicked.create = true;
+    if (!ImGui::Begin("Hierarchy")) {
+        ImGui::End();
+        return;
     }
-    const auto& roots = editor.world.Roots();
-    for (std::size_t i = 0; i < roots.size(); ++i) {
+    HandleObjectKeys(editor);
+    if (ImGui::Button("Create")) {
+        ImGui::OpenPopup("create");
+    }
+    if (ImGui::BeginPopup("create")) {
+        DrawCreateMenu(editor, kNoEntity);
+        ImGui::EndPopup();
+    }
+
+    Later later;
+    const bool revealing = editor.revealSelected;
+    for (std::size_t i = 0; i < editor.world.Roots().size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
-        DrawEntity(editor, roots[i], clicked);
+        DrawEntity(editor, editor.world.Roots()[i], later);
         ImGui::PopID();
     }
-    ImGui::End();
-
-    if (clicked.create) {
-        editor.selected = editor.world.CreateEntity("Entity", clicked.parentOfNew);
+    if (revealing) {
+        editor.revealSelected = false;
     }
-    if (clicked.destroy != kNoEntity) {
-        editor.world.DestroyEntity(clicked.destroy);
+
+    // The empty space below the tree. Dropping here moves to the top level.
+    const ImVec2 space = ImGui::GetContentRegionAvail();
+    ImGui::InvisibleButton("empty space", {std::max(space.x, 1.0f), std::max(space.y, 20.0f)});
+    if (ImGui::IsItemClicked()) {
+        editor.selected = kNoEntity;
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        bool dropped = false;
+        const Entity dragged = DraggedEntity(dropped);
+        if (dropped) {
+            later = [&editor, dragged] { Move(editor, dragged, kNoEntity, kNoEntity); };
+        }
+        ImGui::EndDragDropTarget();
+    }
+    ImGui::End();
+    if (later) {
+        later();
     }
 }

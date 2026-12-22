@@ -32,6 +32,12 @@ FetchContent_Declare(imgui
 FetchContent_Declare(rlimgui
     URL https://github.com/raylib-extras/rlImGui/archive/refs/tags/Raylib_6_0.tar.gz
     URL_HASH SHA256=2d2385f42595ca1f5fd10434c1d34b4392994ba28105454ab88bc808a9bafd33)
+FetchContent_Declare(imguizmo
+    URL https://github.com/CedricGuillemet/ImGuizmo/archive/refs/tags/1.10.tar.gz
+    URL_HASH SHA256=a467155ee60a262430478a06c6534ab56fe62b053b896308581f5aa7057f5094
+    # Its own CMake file would look for another copy of ImGui. Pointing to a
+    # folder without one skips it.
+    SOURCE_SUBDIR src)
 
 # raylib keeps global state (the window, the current shader and so on), so the
 # whole program must share a single copy. That is why it is a shared library.
@@ -39,17 +45,22 @@ set(BUILD_SHARED_LIBS ON)
 FetchContent_MakeAvailable(raylib)
 set(BUILD_SHARED_LIBS OFF)
 
-FetchContent_MakeAvailable(entt doctest json imgui rlimgui)
+FetchContent_MakeAvailable(entt doctest json imgui rlimgui imguizmo)
 
-# ImGui and rlImGui have no CMake files of their own. Only the editor uses them.
+# ImGui and its helpers are built here as one library. Only the editor uses it.
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
-    ${rlimgui_SOURCE_DIR}/rlImGui.cpp)
+    ${rlimgui_SOURCE_DIR}/rlImGui.cpp
+    ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/ui_test_hooks.cpp)
 target_include_directories(imgui SYSTEM PUBLIC
-    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp ${rlimgui_SOURCE_DIR})
-target_compile_definitions(imgui PUBLIC NO_FONT_AWESOME)
+    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp ${rlimgui_SOURCE_DIR}
+    ${imguizmo_SOURCE_DIR}/src)
+target_compile_features(imgui PUBLIC cxx_std_20)
+# The second setting reports drawn items to ui_test_hooks.cpp, for automatic tests.
+target_compile_definitions(imgui PUBLIC NO_FONT_AWESOME IMGUI_ENABLE_TEST_ENGINE)
 target_link_libraries(imgui PUBLIC raylib)

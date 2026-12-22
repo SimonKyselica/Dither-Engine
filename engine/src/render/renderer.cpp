@@ -23,6 +23,7 @@ constexpr std::size_t kMaxVertices = 65536; // raylib stores indices in 16 bits
 struct MeshSlot {
     bool loaded = false;
     Mesh mesh{};
+    Bounds bounds;
     // The smallest easy ball around the mesh, used to skip unseen objects.
     Vec3 center;
     float radius = 0.0f;
@@ -107,7 +108,48 @@ void ResizeTarget(RenderTexture2D& target, int width, int height) {
     target = LoadRenderTexture(width, height);
 }
 
+// Where a line starting at `origin` hits the mesh: 1 = at origin + direction.
+// Returns a negative number if it misses. Uses the copy of the mesh that raylib
+// keeps in normal memory.
+float HitMesh(const Mesh& mesh, Vec3 origin, Vec3 direction, bool mirrored) {
+    const auto corner = [&mesh](int index) {
+        const float* p = &mesh.vertices[mesh.indices[index] * 3];
+        return Vec3{p[0], p[1], p[2]};
+    };
+    float nearest = -1.0f;
+    for (int i = 0; i < mesh.triangleCount * 3; i += 3) {
+        const Vec3 a = corner(i);
+        const Vec3 side1 = corner(i + 1) - a;
+        const Vec3 side2 = corner(i + 2) - a;
+        const Vec3 cross = Cross(direction, side2);
+        const float facing = Dot(side1, cross);
+        // Ignore triangles seen from behind, because they are not drawn either.
+        if (mirrored ? facing > -1e-12f : facing < 1e-12f) {
+            continue;
+        }
+        const Vec3 offset = origin - a;
+        const float u = Dot(offset, cross) / facing;
+        const Vec3 cross2 = Cross(offset, side1);
+        const float v = Dot(direction, cross2) / facing;
+        const float distance = Dot(side2, cross2) / facing;
+        if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f && distance > 0.0f &&
+            (nearest < 0.0f || distance < nearest)) {
+            nearest = distance;
+        }
+    }
+    return nearest;
+}
+
+float FarthestVisible(const World& world, const RenderSettings& settings) {
+    return settings.fog ? std::min(world.environment.fogEnd, kFarDistance) : kFarDistance;
+}
+
 } // namespace
+
+struct Picture::Impl {
+    RenderTexture2D scene{};  // before colour reduction
+    RenderTexture2D output{}; // finished
+};
 
 struct Renderer::Impl {
     // The position in these lists is the number behind the AssetId.
@@ -119,8 +161,6 @@ struct Renderer::Impl {
 
     Material material{}; // holds the scene shader
     Shader colorShader{};
-    RenderTexture2D scene{};  // the picture before colour reduction
-    RenderTexture2D output{}; // the finished picture
 
     struct {
         int snapGrid, warp, fogRange, skyColor;
@@ -144,8 +184,10 @@ struct Renderer::Impl {
     void UpdateReducedTextures(const RenderSettings& settings);
     Texture2D TextureFor(AssetId id, bool reduced) const;
     void SendLights(const std::vector<ActiveLight>& lights);
-    RenderStats DrawScene(World& world, const CameraView& camera, const RenderSettings& settings);
-    void ReduceOutputColors(const RenderSettings& settings);
+    RenderStats DrawScene(World& world, const CameraView& camera, const RenderSettings& settings,
+                          const RenderTexture2D& target);
+    void ReduceColors(const RenderSettings& settings, const RenderTexture2D& from,
+                      const RenderTexture2D& to);
 };
 
 Renderer::Renderer() : impl_(std::make_unique<Impl>()) {
@@ -186,9 +228,14 @@ Renderer::~Renderer() {
     r.material.maps[MATERIAL_MAP_DIFFUSE].texture = Texture2D{};
     UnloadMaterial(r.material);
     UnloadShader(r.colorShader);
-    if (r.scene.id != 0) {
-        UnloadRenderTexture(r.scene);
-        UnloadRenderTexture(r.output);
+}
+
+Picture::Picture() : impl_(std::make_unique<Impl>()) {}
+
+Picture::~Picture() {
+    if (impl_->scene.id != 0) {
+        UnloadRenderTexture(impl_->scene);
+        UnloadRenderTexture(impl_->output);
     }
 }
 
@@ -230,6 +277,7 @@ bool Renderer::SetMesh(AssetId id, const MeshData& data) {
         mesh.indices[i] = static_cast<unsigned short>(data.indices[i]);
     }
 
+    slot.bounds = {low, high};
     slot.center = (low + high) * 0.5f;
     for (const Vertex& vertex : data.vertices) {
         slot.radius = std::max(slot.radius, Length(vertex.position - slot.center));
@@ -264,6 +312,11 @@ bool Renderer::HasTexture(AssetId id) const {
     return FindSlot(impl_->textures, id) != nullptr;
 }
 
+std::optional<Bounds> Renderer::MeshBounds(AssetId id) const {
+    const MeshSlot* slot = FindSlot(impl_->meshes, id);
+    return slot ? std::optional(slot->bounds) : std::nullopt;
+}
+
 Texture2D Renderer::Impl::TextureFor(AssetId id, bool reduced) const {
     if (id == AssetId::None) {
         // raylib's own plain white texture, so only the tint is visible.
@@ -288,7 +341,7 @@ void Renderer::Impl::UpdateReducedTextures(const RenderSettings& settings) {
         }
         UnloadTexture(slot.reduced);
         slot.reduced =
-            UploadTexture(ReduceColors(ShrinkImage(slot.source, reducedSize), reducedColors));
+            UploadTexture(engine::ReduceColors(ShrinkImage(slot.source, reducedSize), reducedColors));
     }
 }
 
@@ -312,12 +365,13 @@ void Renderer::Impl::SendLights(const std::vector<ActiveLight>& lights) {
 }
 
 RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
-                                      const RenderSettings& settings) {
-    const Vec3 target = view.position + view.Forward();
+                                      const RenderSettings& settings,
+                                      const RenderTexture2D& target) {
+    const Vec3 lookAt = view.position + view.Forward();
     const Vec3 up = view.Up();
     const Camera3D camera = {
         .position = {view.position.x, view.position.y, view.position.z},
-        .target = {target.x, target.y, target.z},
+        .target = {lookAt.x, lookAt.y, lookAt.z},
         .up = {up.x, up.y, up.z},
         .fovy = view.fieldOfView,
         .projection = CAMERA_PERSPECTIVE,
@@ -351,12 +405,11 @@ RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
     }
 
     const float aspect =
-        static_cast<float>(scene.texture.width) / static_cast<float>(scene.texture.height);
-    const ViewVolume visible(view, aspect, kNearDistance,
-                             settings.fog ? std::min(environment.fogEnd, kFarDistance) : kFarDistance);
+        static_cast<float>(target.texture.width) / static_cast<float>(target.texture.height);
+    const ViewVolume visible(view, aspect, kNearDistance, FarthestVisible(world, settings));
 
     RenderStats stats;
-    BeginTextureMode(scene);
+    BeginTextureMode(target);
     ClearBackground(ToColor(environment.skyColor));
     rlSetClipPlanes(kNearDistance, kFarDistance);
     BeginMode3D(camera);
@@ -392,50 +445,83 @@ RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
     return stats;
 }
 
-void Renderer::Impl::ReduceOutputColors(const RenderSettings& settings) {
+void Renderer::Impl::ReduceColors(const RenderSettings& settings, const RenderTexture2D& from,
+                                  const RenderTexture2D& to) {
     const int reduce = settings.colorReduction ? 1 : 0;
     const int dither = settings.dithering ? 1 : 0;
     SetShaderValue(colorShader, uniform.reduceColors, &reduce, SHADER_UNIFORM_INT);
     SetShaderValue(colorShader, uniform.useDithering, &dither, SHADER_UNIFORM_INT);
 
-    const auto width = static_cast<float>(scene.texture.width);
-    const auto height = static_cast<float>(scene.texture.height);
-    BeginTextureMode(output);
+    const auto width = static_cast<float>(from.texture.width);
+    const auto height = static_cast<float>(from.texture.height);
+    BeginTextureMode(to);
     BeginShaderMode(colorShader);
     // The negative height undoes raylib's flip, so both textures match.
-    DrawTextureRec(scene.texture, {0.0f, 0.0f, width, -height}, {0.0f, 0.0f}, WHITE);
+    DrawTextureRec(from.texture, {0.0f, 0.0f, width, -height}, {0.0f, 0.0f}, WHITE);
     EndShaderMode();
     EndTextureMode();
 }
 
 RenderStats Renderer::Render(World& world, const CameraView& camera, const RenderSettings& settings,
-                             int displayWidth, int displayHeight) {
+                             int displayWidth, int displayHeight, Picture& picture) {
     const int width = std::max(1, settings.lowResolution ? settings.width : displayWidth);
     const int height = std::max(1, settings.lowResolution ? settings.height : displayHeight);
-    ResizeTarget(impl_->scene, width, height);
-    ResizeTarget(impl_->output, width, height);
+    Picture::Impl& target = *picture.impl_;
+    ResizeTarget(target.scene, width, height);
+    ResizeTarget(target.output, width, height);
     if (settings.smallTextures) {
         impl_->UpdateReducedTextures(settings);
     }
 
-    const RenderStats stats = impl_->DrawScene(world, camera, settings);
-    impl_->ReduceOutputColors(settings);
+    const RenderStats stats = impl_->DrawScene(world, camera, settings, target.scene);
+    impl_->ReduceColors(settings, target.scene, target.output);
     return stats;
 }
 
-unsigned int Renderer::OutputTexture() const {
+PickedObject Renderer::Pick(World& world, const CameraView& camera, const RenderSettings& settings,
+                            Vec2 point, float aspect) const {
+    const Vec3 origin = camera.position;
+    const Vec3 direction = camera.DirectionThrough(point, aspect);
+    // The direction reaches one unit forwards, so distances along it are the
+    // same as depths in the picture.
+    float nearest = FarthestVisible(world, settings);
+    PickedObject picked;
+    for (auto [entity, object] : world.View<MeshRenderer>().each()) {
+        const MeshSlot* slot = FindSlot(impl_->meshes, object.mesh);
+        if (!slot) {
+            continue;
+        }
+        // Moving the line into the mesh's own space is cheaper than moving every
+        // corner of the mesh out of it.
+        const Matrix4 matrix = world.WorldMatrix(entity);
+        const auto inverse = Inverse(matrix);
+        if (!inverse) {
+            continue;
+        }
+        const bool mirrored = Dot(matrix.axes[0], Cross(matrix.axes[1], matrix.axes[2])) < 0.0f;
+        const float distance = HitMesh(slot->mesh, inverse->Point(origin),
+                                       inverse->Direction(direction), mirrored);
+        if (distance > kNearDistance && distance < nearest) {
+            nearest = distance;
+            picked = {entity, origin + direction * distance};
+        }
+    }
+    return picked;
+}
+
+unsigned int Picture::Texture() const {
     return impl_->output.texture.id;
 }
 
-int Renderer::OutputWidth() const {
+int Picture::Width() const {
     return impl_->output.texture.width;
 }
 
-int Renderer::OutputHeight() const {
+int Picture::Height() const {
     return impl_->output.texture.height;
 }
 
-ImageData Renderer::ReadOutput() const {
+ImageData Picture::Read() const {
     const Image image = LoadImageFromTexture(impl_->output.texture);
     ImageData result(image.width, image.height);
     const std::size_t rowSize = static_cast<std::size_t>(image.width) * 4;

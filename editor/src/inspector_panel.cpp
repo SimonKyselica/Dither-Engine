@@ -58,7 +58,8 @@ bool DrawAssetCombo(const char* label, AssetId& value, const Renderer& renderer,
     return changed;
 }
 
-void DrawField(const Field& field, void* object, const Renderer& renderer) {
+// Returns true if the user changed the value.
+bool DrawField(const Field& field, void* object, const Renderer& renderer) {
     const std::string label = Label(field.name);
     FieldValue value = field.get(object);
     bool changed = false;
@@ -101,12 +102,13 @@ void DrawField(const Field& field, void* object, const Renderer& renderer) {
     if (changed) {
         field.set(object, value);
     }
+    return changed;
 }
 
-void DrawFields(const std::vector<Field>& fields, void* object, const Renderer& renderer) {
+void DrawFields(Editor& editor, const std::vector<Field>& fields, void* object) {
     ImGui::PushItemWidth(-110.0f); // leaves room for the labels
     for (const Field& field : fields) {
-        DrawField(field, object, renderer);
+        editor.edited |= DrawField(field, object, editor.renderer);
     }
     ImGui::PopItemWidth();
 }
@@ -120,6 +122,7 @@ void DrawAddComponent(Editor& editor) {
             if (!type.find(editor.world, editor.selected) &&
                 ImGui::MenuItem(Label(type.name).c_str())) {
                 type.add(editor.world, editor.selected);
+                editor.edited = true;
             }
         }
         ImGui::EndPopup();
@@ -129,15 +132,18 @@ void DrawAddComponent(Editor& editor) {
 } // namespace
 
 void DrawInspectorPanel(Editor& editor) {
-    ImGui::Begin("Inspector");
+    if (!ImGui::Begin("Inspector")) {
+        ImGui::End();
+        return;
+    }
     if (!editor.world.IsValid(editor.selected)) {
-        ImGui::TextDisabled("Select an entity in the Hierarchy.");
+        ImGui::TextWrapped("Select an object in the Scene or the Hierarchy.");
         ImGui::End();
         return;
     }
 
     ImGui::SetNextItemWidth(-FLT_MIN); // the full width
-    ImGui::InputText("##name", &editor.world.Get<Name>(editor.selected).value);
+    editor.edited |= ImGui::InputText("##name", &editor.world.Get<Name>(editor.selected).value);
     for (const ComponentType& type : ComponentTypes()) {
         void* component = type.find(editor.world, editor.selected);
         if (!component) {
@@ -147,11 +153,12 @@ void DrawInspectorPanel(Editor& editor) {
         bool keep = true; // becomes false when the user clicks the cross
         if (ImGui::CollapsingHeader(Label(type.name).c_str(), type.removable ? &keep : nullptr,
                                     ImGuiTreeNodeFlags_DefaultOpen)) {
-            DrawFields(type.fields, component, editor.renderer);
+            DrawFields(editor, type.fields, component);
         }
         ImGui::PopID();
         if (!keep) {
             type.remove(editor.world, editor.selected);
+            editor.edited = true;
         }
     }
     DrawAddComponent(editor);
@@ -159,7 +166,8 @@ void DrawInspectorPanel(Editor& editor) {
 }
 
 void DrawEnvironmentPanel(Editor& editor) {
-    ImGui::Begin("Environment");
-    DrawFields(EnvironmentFields(), &editor.world.environment, editor.renderer);
+    if (ImGui::Begin("Environment")) {
+        DrawFields(editor, EnvironmentFields(), &editor.world.environment);
+    }
     ImGui::End();
 }

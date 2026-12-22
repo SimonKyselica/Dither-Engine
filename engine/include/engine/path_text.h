@@ -12,4 +12,9 @@ inline std::string PathText(const std::filesystem::path& path) {
     return {text.begin(), text.end()};
 }
 
+// The opposite of PathText.
+inline std::filesystem::path PathFromText(const std::string& text) {
+    return std::u8string(text.begin(), text.end());
+}
+
 } // namespace engine

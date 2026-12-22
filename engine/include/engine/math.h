@@ -4,7 +4,8 @@
 
 namespace engine {
 
-inline constexpr float kDegreesToRadians = 3.14159265358979f / 180.0f;
+inline constexpr float kPi = 3.14159265358979f;
+inline constexpr float kDegreesToRadians = kPi / 180.0f;
 
 struct Vec2 {
     float x = 0.0f;

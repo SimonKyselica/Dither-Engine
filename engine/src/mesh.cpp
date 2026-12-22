@@ -56,4 +56,83 @@ void AddBox(MeshData& mesh, Vec3 center, Vec3 size, float cellSize, float uvPerU
     addFace({-half.x, -half.y, -half.z}, {size.x, 0, 0}, {0, 0, size.z});  // bottom
 }
 
+void AddSphere(MeshData& mesh, Vec3 center, float radius, int sides, int rings) {
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (int ring = 0; ring <= rings; ++ring) {
+        const float v = static_cast<float>(ring) / static_cast<float>(rings);
+        const float height = std::cos(v * kPi);
+        const float width = std::sin(v * kPi);
+        for (int side = 0; side <= sides; ++side) {
+            const float u = static_cast<float>(side) / static_cast<float>(sides);
+            const float angle = u * 2.0f * kPi;
+            const Vec3 outwards{std::sin(angle) * width, height, std::cos(angle) * width};
+            mesh.vertices.push_back({
+                .position = center + outwards * radius,
+                .normal = outwards,
+                .uv = {u, v},
+            });
+        }
+    }
+    const auto rowLength = static_cast<std::uint32_t>(sides + 1);
+    for (int ring = 0; ring < rings; ++ring) {
+        for (int side = 0; side < sides; ++side) {
+            const std::uint32_t topLeft = first + static_cast<std::uint32_t>(ring) * rowLength +
+                                          static_cast<std::uint32_t>(side);
+            const std::uint32_t bottomLeft = topLeft + rowLength;
+            // At the poles, one of the two triangles has no size.
+            if (ring > 0) {
+                mesh.indices.insert(mesh.indices.end(), {topLeft, bottomLeft + 1, topLeft + 1});
+            }
+            if (ring + 1 < rings) {
+                mesh.indices.insert(mesh.indices.end(), {topLeft, bottomLeft, bottomLeft + 1});
+            }
+        }
+    }
+}
+
+void AddCylinder(MeshData& mesh, Vec3 center, float radius, float height, int sides) {
+    const auto pointAt = [&](int side) {
+        const float angle = static_cast<float>(side) / static_cast<float>(sides) * 2.0f * kPi;
+        return Vec3{std::sin(angle), 0.0f, std::cos(angle)};
+    };
+    const Vec3 up{0.0f, height * 0.5f, 0.0f};
+
+    const auto wall = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (int side = 0; side <= sides; ++side) {
+        const Vec3 outwards = pointAt(side);
+        const float u = static_cast<float>(side) / static_cast<float>(sides);
+        const Vec3 middle = center + outwards * radius;
+        mesh.vertices.push_back({.position = middle + up, .normal = outwards, .uv = {u, 0.0f}});
+        mesh.vertices.push_back({.position = middle - up, .normal = outwards, .uv = {u, 1.0f}});
+    }
+    for (int side = 0; side < sides; ++side) {
+        const std::uint32_t top = wall + static_cast<std::uint32_t>(side) * 2;
+        mesh.indices.insert(mesh.indices.end(),
+                            {top, top + 1, top + 3, top, top + 3, top + 2});
+    }
+
+    for (const float direction : {1.0f, -1.0f}) {
+        const auto middle = static_cast<std::uint32_t>(mesh.vertices.size());
+        const Vec3 normal{0.0f, direction, 0.0f};
+        mesh.vertices.push_back(
+            {.position = center + up * direction, .normal = normal, .uv = {0.5f, 0.5f}});
+        for (int side = 0; side <= sides; ++side) {
+            const Vec3 outwards = pointAt(side);
+            mesh.vertices.push_back({
+                .position = center + outwards * radius + up * direction,
+                .normal = normal,
+                .uv = {0.5f + outwards.x * 0.5f, 0.5f + outwards.z * 0.5f * direction},
+            });
+        }
+        for (int side = 0; side < sides; ++side) {
+            const std::uint32_t current = middle + 1 + static_cast<std::uint32_t>(side);
+            if (direction > 0.0f) {
+                mesh.indices.insert(mesh.indices.end(), {middle, current, current + 1});
+            } else {
+                mesh.indices.insert(mesh.indices.end(), {middle, current + 1, current});
+            }
+        }
+    }
+}
+
 } // namespace engine

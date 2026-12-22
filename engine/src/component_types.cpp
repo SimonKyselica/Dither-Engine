@@ -80,6 +80,12 @@ std::vector<ComponentType> DescribeAll() {
             Describe("range", FieldKind::Float, &Light::range,
                      {.minimum = 0.01f, .maximum = 1000.0f}),
         }));
+
+    types.push_back(DescribeComponent<Camera>(
+        "Camera", {
+                      Describe("fieldOfView", FieldKind::Float, &Camera::fieldOfView,
+                               {.dragSpeed = 0.2f, .minimum = 10.0f, .maximum = 150.0f}),
+                  }));
     return types;
 }
 

@@ -29,6 +29,7 @@ struct Stage {
     RenderSettings settings;
     CameraView camera;
     RenderStats stats;
+    Picture picture;
 
     Stage() {
         settings.lowResolution = false;
@@ -57,8 +58,8 @@ struct Stage {
     }
 
     ImageData Draw(int width = kWidth, int height = kHeight) {
-        stats = renderer.Render(world, camera, settings, width, height);
-        return renderer.ReadOutput();
+        stats = renderer.Render(world, camera, settings, width, height, picture);
+        return picture.Read();
     }
 };
 
@@ -390,6 +391,77 @@ TEST_CASE("lights and objects follow their parents") {
     CHECK(At(stage.Draw(), 160, 120) == kBlack);
     REQUIRE(stage.world.SetParent(lamp, arm));
     CHECK(At(stage.Draw(), 160, 120) != kBlack);
+}
+
+TEST_CASE("the object that is visible at a point can be picked") {
+    Stage stage;
+    constexpr float kAspect = 320.0f / 240.0f;
+    const auto pick = [&](Vec2 point) {
+        return stage.renderer.Pick(stage.world, stage.camera, stage.settings, point, kAspect);
+    };
+    const Entity wall = stage.Add(Wall(8, 8, -6));
+    MeshData box;
+    AddBox(box, {}, {1, 1, 1}, 1, 1);
+    const Entity crate = stage.Add(box);
+    auto& transform = stage.world.Get<engine::Transform>(crate);
+    transform.position = {-1, 0, -4};
+
+    // Where the crate is on the picture, it must also be what is picked.
+    stage.world.Get<MeshRenderer>(crate).tint = {1, 0, 0};
+    const auto compare = [&] {
+        const ImageData image = stage.Draw();
+        int different = 0;
+        int onEdge = 0;
+        for (int y = 4; y < 240; y += 8) {
+            for (int x = 4; x < 320; x += 8) {
+                const Entity picked = pick({(static_cast<float>(x) + 0.5f) / 320.0f,
+                                            (static_cast<float>(y) + 0.5f) / 240.0f})
+                                          .entity;
+                const Rgb seen = At(image, x, y);
+                if (At(image, x - 1, y) != seen || At(image, x + 1, y) != seen ||
+                    At(image, x, y - 1) != seen || At(image, x, y + 1) != seen) {
+                    ++onEdge; // both answers are right here
+                    continue;
+                }
+                const Entity expected = seen == kBlack ? kNoEntity
+                                        : seen == kWhite ? wall
+                                                         : crate;
+                different += picked != expected;
+            }
+        }
+        CHECK(onEdge < 60); // of 1200, so almost everything is compared
+        return different;
+    };
+    CHECK(compare() == 0);
+    transform.rotation = {30, 40, 50};
+    transform.scale = {2, 0.5f, 1};
+    CHECK(compare() == 0);
+    transform.scale = {-2, 0.5f, 1}; // mirrored
+    CHECK(compare() == 0);
+
+    const PickedObject hit = pick({0.9f, 0.5f});
+    CHECK(hit.entity == wall);
+    CHECK(hit.position.z == doctest::Approx(-6.0f));
+
+    // Nothing behind the camera or inside the fog.
+    stage.world.Get<engine::Transform>(wall).position.z = 20;
+    CHECK(pick({0.9f, 0.5f}).entity == kNoEntity);
+    stage.world.Get<engine::Transform>(wall).position.z = 0;
+    stage.settings.fog = true;
+    stage.world.environment.fogEnd = 5;
+    CHECK(pick({0.9f, 0.5f}).entity == kNoEntity);
+}
+
+TEST_CASE("two pictures of the same world stay independent") {
+    Stage stage;
+    stage.Add(Wall(1, 1, -3));
+    Picture other;
+    CHECK(other.Texture() == 0);
+    stage.renderer.Render(stage.world, {.yaw = 180.0f}, stage.settings, 64, 48, other);
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
+    CHECK(other.Width() == 64);
+    CHECK(At(other.Read(), 32, 24) == kBlack);
+    CHECK(other.Texture() != stage.picture.Texture());
 }
 
 TEST_CASE("missing assets are easy to notice and do not crash") {

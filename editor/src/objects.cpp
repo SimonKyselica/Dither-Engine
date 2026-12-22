@@ -1,0 +1,218 @@
+#include "objects.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <string>
+
+#include "imgui.h"
+
+using namespace engine;
+
+namespace {
+
+struct Recipe {
+    NewObject kind;
+    const char* name;
+    const char* mesh;
+};
+constexpr Recipe kRecipes[] = {
+    {NewObject::Empty, "Empty", ""},
+    {NewObject::Cube, "Cube", "basic/cube"},
+    {NewObject::Sphere, "Sphere", "basic/sphere"},
+    {NewObject::Cylinder, "Cylinder", "basic/cylinder"},
+    {NewObject::Floor, "Floor", "basic/plane"},
+    {NewObject::PointLight, "Point light", ""},
+    {NewObject::DirectionalLight, "Directional light", ""},
+    {NewObject::Camera, "Camera", ""},
+};
+
+// Adds a number if a neighbour already has this name: "Crate", "Crate 2", ...
+std::string FreeName(World& world, Entity parent, std::string name) {
+    const auto& siblings = ChildrenOf(world, parent);
+    const auto taken = [&](const std::string& candidate) {
+        return std::any_of(siblings.begin(), siblings.end(), [&](Entity entity) {
+            return world.Get<Name>(entity).value == candidate;
+        });
+    };
+    if (!taken(name)) {
+        return name;
+    }
+    // "Crate 2" continues with "Crate 3", not with "Crate 2 2".
+    const std::size_t end = name.find_last_not_of("0123456789");
+    if (end != std::string::npos && end + 1 < name.size() && name[end] == ' ') {
+        name.resize(end);
+    }
+    for (int number = 2;; ++number) {
+        const std::string candidate = name + " " + std::to_string(number);
+        if (!taken(candidate)) {
+            return candidate;
+        }
+    }
+}
+
+float Rounded(float value) {
+    return std::round(value * 10.0f) / 10.0f;
+}
+
+// Where the middle of the Scene view touches something, or a point in the air.
+Vec3 PointInFrontOfView(const Editor& editor, World& world, bool restsOnGround) {
+    constexpr float kFarthest = 8.0f;
+    const CameraView& view = editor.camera.View();
+    const PickedObject hit = editor.renderer.Pick(world, view, editor.look, {0.5f, 0.5f}, 1.0f);
+    Vec3 point = view.position + view.Forward() * 5.0f;
+    if (hit.entity != kNoEntity && Length(hit.position - view.position) < kFarthest) {
+        point = hit.position;
+        if (restsOnGround) {
+            point.y += 0.5f; // the shapes are 1 unit high
+        }
+    }
+    return {Rounded(point.x), Rounded(point.y), Rounded(point.z)};
+}
+
+void Include(std::optional<Bounds>& bounds, Vec3 point) {
+    if (!bounds) {
+        bounds = Bounds{point, point};
+        return;
+    }
+    Vec3& low = bounds->low;
+    Vec3& high = bounds->high;
+    low = {std::min(low.x, point.x), std::min(low.y, point.y), std::min(low.z, point.z)};
+    high = {std::max(high.x, point.x), std::max(high.y, point.y), std::max(high.z, point.z)};
+}
+
+void IncludeEntity(Editor& editor, Entity entity, std::optional<Bounds>& bounds) {
+    if (const auto* object = editor.world.TryGet<MeshRenderer>(entity)) {
+        if (const auto box = editor.renderer.MeshBounds(object->mesh)) {
+            const Matrix4 matrix = editor.world.WorldMatrix(entity);
+            for (int corner = 0; corner < 8; ++corner) {
+                Include(bounds, matrix.Point({corner & 1 ? box->high.x : box->low.x,
+                                              corner & 2 ? box->high.y : box->low.y,
+                                              corner & 4 ? box->high.z : box->low.z}));
+            }
+        }
+    }
+    for (const Entity child : editor.world.Children(entity)) {
+        IncludeEntity(editor, child, bounds);
+    }
+}
+
+} // namespace
+
+void CreateObject(Editor& editor, NewObject kind, Entity parent) {
+    World& world = editor.world;
+    const Recipe& recipe = *std::find_if(std::begin(kRecipes), std::end(kRecipes),
+                                         [kind](const Recipe& r) { return r.kind == kind; });
+    Transform transform;
+    const bool isShape = *recipe.mesh != '\0' && kind != NewObject::Floor;
+    if (parent == kNoEntity && kind != NewObject::Floor) {
+        transform.position = PointInFrontOfView(editor, world, isShape);
+    }
+
+    const std::string name = FreeName(world, parent, recipe.name);
+    const Entity entity = world.CreateEntity(name, parent);
+    if (*recipe.mesh != '\0') {
+        world.Add(entity, MeshRenderer{.mesh = Asset(recipe.mesh)});
+    }
+    if (kind == NewObject::PointLight) {
+        world.Add<Light>(entity);
+        transform.position.y += 1.0f; // not inside the floor
+    } else if (kind == NewObject::DirectionalLight) {
+        world.Add(entity, Light{.type = Light::Type::Directional});
+        transform.rotation = {-50.0f, 30.0f, 0.0f};
+        transform.position.y += 2.0f;
+    } else if (kind == NewObject::Camera) {
+        world.Add<engine::Camera>(entity);
+        if (parent == kNoEntity) {
+            // A new camera sees what you see now.
+            const CameraView& view = editor.camera.View();
+            transform.position = view.position;
+            transform.rotation = {view.pitch, view.yaw, 0.0f};
+        }
+    }
+    world.Get<Transform>(entity) = transform;
+
+    editor.selected = entity;
+    editor.revealSelected = true;
+    editor.edited = true;
+}
+
+void DuplicateSelected(Editor& editor) {
+    World& world = editor.world;
+    if (!world.IsValid(editor.selected)) {
+        return;
+    }
+    const std::string name = FreeName(world, world.Parent(editor.selected),
+                                      world.Get<Name>(editor.selected).value);
+    editor.selected = world.DuplicateEntity(editor.selected);
+    world.Get<Name>(editor.selected).value = name;
+    editor.revealSelected = true;
+    editor.edited = true;
+}
+
+void DeleteSelected(Editor& editor) {
+    if (editor.world.IsValid(editor.selected)) {
+        editor.world.DestroyEntity(editor.selected);
+        editor.selected = kNoEntity;
+        editor.edited = true;
+    }
+}
+
+std::optional<Bounds> VisibleBounds(Editor& editor, Entity entity) {
+    std::optional<Bounds> bounds;
+    IncludeEntity(editor, entity, bounds);
+    return bounds;
+}
+
+void LookAtSelected(Editor& editor) {
+    if (!editor.world.IsValid(editor.selected)) {
+        return;
+    }
+    Vec3 center = editor.world.WorldMatrix(editor.selected).origin;
+    float radius = 0.5f;
+    if (const auto bounds = VisibleBounds(editor, editor.selected)) {
+        center = (bounds->low + bounds->high) * 0.5f;
+        radius = std::max(radius, Length(bounds->high - bounds->low) * 0.5f);
+    }
+    CameraView view = editor.camera.View();
+    const float halfAngle = view.fieldOfView * 0.5f * kDegreesToRadians;
+    view.position = center - view.Forward() * (radius / std::sin(halfAngle) * 1.3f);
+    editor.camera.SetView(view);
+}
+
+void DrawCreateMenu(Editor& editor, Entity parent) {
+    for (const Recipe& recipe : kRecipes) {
+        if (recipe.kind == NewObject::Cube || recipe.kind == NewObject::PointLight ||
+            recipe.kind == NewObject::Camera) {
+            ImGui::Separator();
+        }
+        if (ImGui::MenuItem(recipe.name)) {
+            CreateObject(editor, recipe.kind, parent);
+        }
+    }
+}
+
+void HandleObjectKeys(Editor& editor) {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || io.WantTextInput ||
+        io.KeyMods != 0 || editor.camera.IsFlying()) {
+        return;
+    }
+    const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+    if (pressed(ImGuiKey_W)) {
+        editor.tool = Tool::Move;
+    }
+    if (pressed(ImGuiKey_E)) {
+        editor.tool = Tool::Rotate;
+    }
+    if (pressed(ImGuiKey_R)) {
+        editor.tool = Tool::Scale;
+    }
+    if (pressed(ImGuiKey_F)) {
+        LookAtSelected(editor);
+    }
+    // The delete key of a Mac is called Backspace elsewhere.
+    if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace)) {
+        DeleteSelected(editor);
+    }
+}

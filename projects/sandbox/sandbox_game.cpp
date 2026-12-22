@@ -4,13 +4,14 @@
 
 // A tiny game that proves separately built code can change the editor's world.
 //
-// Try it: change kSpinSpeed, build again, then press Reload and Play in
+// Try it: change kSpinSpeed, build again, then click "Load new build" and Play in
 // the editor.
 class SandboxGame : public engine::Game {
 public:
     void OnStart(engine::World& world) override {
         cube_ = world.Find("Cube");
         satellite_ = world.Find("Satellite");
+        engine::Log("The sandbox game has started."); // look in the Console
     }
 
     void OnUpdate(engine::World& world, float dt) override {

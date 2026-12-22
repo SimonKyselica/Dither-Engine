@@ -670,6 +670,19 @@
           }
         }
       ]
+    },
+    {
+      "name": "Camera",
+      "components": {
+        "Transform": {
+          "position": [2.4, 1.8, 5.3],
+          "rotation": [-6.0, 20.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Camera": {
+          "fieldOfView": 60.0
+        }
+      }
     }
   ]
 }

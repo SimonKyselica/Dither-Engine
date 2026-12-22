@@ -38,6 +38,10 @@ public:
     // over a View; collect the entities first.
     ENGINE_API void DestroyEntity(Entity entity);
 
+    // Copies an entity with all its components and everything below it. The copy
+    // comes directly after the original.
+    ENGINE_API Entity DuplicateEntity(Entity entity);
+
     // Destroys all entities and resets the environment.
     ENGINE_API void Clear();
 
@@ -48,10 +52,15 @@ public:
 
     // --- Parents and children. A child moves, turns and scales with its parent.
 
-    // Moves the entity below a new parent, or to the top level for kNoEntity.
+    // Moves the entity below a new parent, or to the top level for kNoEntity. It
+    // comes last, or directly before the given child of that parent.
     // Its Transform keeps its numbers, which now count from the new parent.
     // Returns false if the parent is the entity itself or something below it.
-    ENGINE_API bool SetParent(Entity entity, Entity parent);
+    ENGINE_API bool SetParent(Entity entity, Entity parent, Entity before = kNoEntity);
+
+    // The same, but the entity stays where it is in the world: its Transform gets
+    // new numbers. Use this to pick something up, for example.
+    ENGINE_API bool SetParentInPlace(Entity entity, Entity parent, Entity before = kNoEntity);
 
     ENGINE_API Entity Parent(Entity entity) const;
     ENGINE_API const std::vector<Entity>& Children(Entity entity) const;
@@ -100,6 +109,7 @@ private:
     };
 
     std::vector<Entity>& SiblingsBelow(Entity parent);
+    Entity CopyBelow(Entity entity, Entity parent);
 
     entt::registry registry_;
     std::vector<Entity> roots_;

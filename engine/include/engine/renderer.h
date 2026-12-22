@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "engine/api.h"
 #include "engine/camera_view.h"
@@ -17,10 +18,43 @@ struct RenderStats {
     int triangles = 0; // triangles in the drawn objects
 };
 
+// A finished picture on the graphics card. The editor has one for each panel that
+// shows the world, and an exported game will stretch one over its window.
+class Picture {
+public:
+    ENGINE_API Picture();
+    ENGINE_API ~Picture();
+    Picture(const Picture&) = delete;
+    Picture& operator=(const Picture&) = delete;
+
+    // The picture as an OpenGL texture, or 0 before the first Render. OpenGL
+    // stores rows from the bottom up, so whoever draws it has to flip it.
+    ENGINE_API unsigned int Texture() const;
+    ENGINE_API int Width() const;
+    ENGINE_API int Height() const;
+
+    // Copies the picture back, the right way up. Slow; for tests.
+    ENGINE_API ImageData Read() const;
+
+private:
+    friend class Renderer;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// A box around a mesh, before it is moved, turned or scaled.
+struct Bounds {
+    Vec3 low;
+    Vec3 high;
+};
+
+// Something found by Renderer::Pick.
+struct PickedObject {
+    Entity entity = kNoEntity; // kNoEntity when there was nothing
+    Vec3 position;             // the point on its surface
+};
+
 // Draws a World in the PS1 style.
-//
-// The result goes to a texture, not straight to the screen. The editor shows it
-// in a panel and an exported game will stretch it over the window.
 //
 // No raylib type appears in this header. Only the engine's render folder knows
 // about raylib, so it could be replaced without changing the editor or games.
@@ -43,19 +77,18 @@ public:
     ENGINE_API bool HasMesh(AssetId id) const;
     ENGINE_API bool HasTexture(AssetId id) const;
 
+    // Returns nothing for a mesh that is not loaded.
+    ENGINE_API std::optional<Bounds> MeshBounds(AssetId id) const;
+
     // The display size is used only when lowResolution is off.
     ENGINE_API RenderStats Render(World& world, const CameraView& camera,
                                   const RenderSettings& settings, int displayWidth,
-                                  int displayHeight);
+                                  int displayHeight, Picture& picture);
 
-    // The finished picture as an OpenGL texture. OpenGL stores rows from the
-    // bottom up, so whoever draws it has to flip it.
-    ENGINE_API unsigned int OutputTexture() const;
-    ENGINE_API int OutputWidth() const;
-    ENGINE_API int OutputHeight() const;
-
-    // Copies the finished picture back, the right way up. Slow; for tests.
-    ENGINE_API ImageData ReadOutput() const;
+    // Finds the nearest object at a point of the picture. (0, 0) is the top left
+    // corner and (1, 1) the bottom right one. The aspect is width / height.
+    ENGINE_API PickedObject Pick(World& world, const CameraView& camera,
+                                 const RenderSettings& settings, Vec2 point, float aspect) const;
 
 private:
     struct Impl;

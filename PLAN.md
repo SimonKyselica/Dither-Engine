@@ -2,7 +2,7 @@
 
 Written 22 December 2026.
 
-**Status:** milestones 0, 1 and 2 are built and work on the Mac. GitHub also builds them on Windows and runs the tests that need no graphics card. The editor itself still has to be tried on a Windows PC.
+**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestone 3 is built and works on the Mac; its editor still has to be tried on Windows.
 
 ## Goal
 

@@ -1,8 +1,12 @@
 add_library(engine SHARED
     src/asset_id.cpp
+    src/basic_shapes.cpp
+    src/camera_view.cpp
     src/component_types.cpp
     src/game_module.cpp
     src/image.cpp
+    src/log.cpp
+    src/matrix.cpp
     src/mesh.cpp
     src/render/renderer.cpp
     src/scene_file.cpp
