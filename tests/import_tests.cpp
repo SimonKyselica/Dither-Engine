@@ -29,7 +29,7 @@ constexpr ModelSettings kUncut{.longestEdge = 0.0f};
 // An empty folder that disappears after the test.
 struct TemporaryFolder {
     fs::path path =
-        fs::temp_directory_path() / ("epsx-import-" + std::to_string(std::random_device{}()));
+        fs::temp_directory_path() / ("dither-import-" + std::to_string(std::random_device{}()));
     TemporaryFolder() { fs::create_directories(path); }
     ~TemporaryFolder() { fs::remove_all(path); }
 };

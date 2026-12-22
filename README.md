@@ -1,4 +1,4 @@
-# EPSX
+# Dither Engine
 
 A small engine and editor for games that look like PS1 games. The full plan is in [PLAN.md](PLAN.md).
 
@@ -63,8 +63,8 @@ When you save one of these files again, the editor updates the scene within abou
 
 **From Blender:** use File > Export > glTF 2.0 (.glb), and save into the project's `models` folder. To skip that step from then on, install the add-on:
 
-1. In Blender, open Edit > Preferences > Add-ons, click the arrow in the corner, choose **Install from Disk** and pick `tools/epsx_blender.py`.
-2. Open your `.blend` file, for example `projects/sandbox/models/hall.blend`, and turn on **Export on save** in Properties > Scene > EPSX. The files of the sandbox already have it on.
+1. In Blender, open Edit > Preferences > Add-ons, click the arrow in the corner, choose **Install from Disk** and pick `tools/dither_blender.py`.
+2. Open your `.blend` file, for example `projects/sandbox/models/hall.blend`, and turn on **Export on save** in Properties > Scene > Dither Engine. The files of the sandbox already have it on.
 3. Now every save in Blender also updates the editor.
 
 One unit in Blender is one unit here. Materials keep their base colour, picture, transparency and glow (Emission), and colours painted on the corners work too. To see a surface from one side only, turn on Backface Culling in Blender's material settings.

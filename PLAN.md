@@ -1,4 +1,4 @@
-# EPSX: plan
+# Dither Engine: plan
 
 Written 22 December 2026.
 

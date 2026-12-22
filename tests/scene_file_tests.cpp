@@ -109,7 +109,7 @@ void FillWorld(World& world) {
 
 struct TemporaryFolder {
     fs::path path = fs::temp_directory_path() /
-                    ("epsx-scenes-" + std::to_string(std::random_device{}()));
+                    ("dither-scenes-" + std::to_string(std::random_device{}()));
     TemporaryFolder() { fs::create_directories(path); }
     ~TemporaryFolder() { fs::remove_all(path); }
 };

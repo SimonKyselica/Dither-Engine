@@ -1,16 +1,16 @@
 # Blender add-on: exports a .glb beside the .blend file every time you save. The
-# EPSX editor sees the new file and updates the scene.
+# Dither Engine editor sees the new file and updates the scene.
 #
 # Install: Edit > Preferences > Add-ons > arrow in the corner > Install from Disk.
-# Then turn on "Export on save" in Properties > Scene > EPSX, once per .blend file.
+# Then turn on "Export on save" in Properties > Scene > Dither Engine, once per .blend file.
 
 bl_info = {
-    "name": "EPSX export",
-    "author": "EPSX",
+    "name": "Dither Engine export",
+    "author": "Dither Engine",
     "version": (1, 0, 0),
     "blender": (4, 2, 0),
-    "location": "Properties > Scene > EPSX",
-    "description": "Exports a .glb for the EPSX editor whenever you save",
+    "location": "Properties > Scene > Dither Engine",
+    "description": "Exports a .glb for the Dither Engine editor whenever you save",
     "category": "Import-Export",
 }
 
@@ -47,16 +47,16 @@ def export(context):
 @persistent
 def after_saving(_file):
     context = bpy.context
-    if not context.scene.epsx_export_on_save:
+    if not context.scene.dither_export_on_save:
         return
     try:
-        print("EPSX: exported", export(context))
+        print("Dither Engine: exported", export(context))
     except Exception as error:  # a failed export must not look like a failed save
-        print("EPSX: could not export:", error)
+        print("Dither Engine: could not export:", error)
 
 
-class EPSX_OT_export(bpy.types.Operator):
-    bl_idname = "epsx.export"
+class DITHER_OT_export(bpy.types.Operator):
+    bl_idname = "dither.export"
     bl_label = "Export now"
     bl_description = "Writes a .glb file beside this .blend file"
 
@@ -70,24 +70,24 @@ class EPSX_OT_export(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class EPSX_PT_scene(bpy.types.Panel):
-    bl_label = "EPSX"
+class DITHER_PT_scene(bpy.types.Panel):
+    bl_label = "Dither Engine"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "scene"
 
     def draw(self, context):
-        self.layout.prop(context.scene, "epsx_export_on_save")
-        self.layout.operator(EPSX_OT_export.bl_idname)
+        self.layout.prop(context.scene, "dither_export_on_save")
+        self.layout.operator(DITHER_OT_export.bl_idname)
 
 
-CLASSES = (EPSX_OT_export, EPSX_PT_scene)
+CLASSES = (DITHER_OT_export, DITHER_PT_scene)
 
 
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.epsx_export_on_save = bpy.props.BoolProperty(
+    bpy.types.Scene.dither_export_on_save = bpy.props.BoolProperty(
         name="Export on save",
         description="Write a .glb file beside this .blend file every time you save",
     )
@@ -96,7 +96,7 @@ def register():
 
 def unregister():
     bpy.app.handlers.save_post.remove(after_saving)
-    del bpy.types.Scene.epsx_export_on_save
+    del bpy.types.Scene.dither_export_on_save
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
 

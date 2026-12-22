@@ -102,7 +102,7 @@ void UpdateWindowTitle(const Editor& editor) {
                                  ? "New scene"
                                  : engine::PathText(editor.sceneFile.filename());
     const bool unsaved = editor.edited || !editor.history.IsSaved();
-    const std::string title = name + (unsaved ? "*" : "") + " - EPSX";
+    const std::string title = name + (unsaved ? "*" : "") + " - Dither Engine";
     if (title != shown) {
         SetWindowTitle(title.c_str());
         shown = title;
@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
 
     SetTraceLogCallback(ForwardRaylibLog);
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
-    InitWindow(1400, 840, "EPSX");
+    InitWindow(1400, 840, "Dither Engine");
     if (!IsWindowReady()) {
         return 1;
     }

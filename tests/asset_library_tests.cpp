@@ -23,7 +23,7 @@ const fs::path kAssets = TEST_ASSETS;
 
 struct Project {
     fs::path folder =
-        fs::temp_directory_path() / ("epsx-library-" + std::to_string(std::random_device{}()));
+        fs::temp_directory_path() / ("dither-library-" + std::to_string(std::random_device{}()));
     Renderer renderer;
     AssetLibrary library{renderer};
     World world;

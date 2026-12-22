@@ -42,7 +42,7 @@ namespace {
 class User {
 public:
     fs::path project = fs::temp_directory_path() /
-                       ("epsx-editor-" + std::to_string(std::random_device{}()));
+                       ("dither-editor-" + std::to_string(std::random_device{}()));
     Editor editor;
 
     User() {
