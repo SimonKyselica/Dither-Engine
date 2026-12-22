@@ -31,6 +31,7 @@ It is for your own games first. Learning how engines work is part of the point, 
 | Physics | Jolt 5.7 | Solid character controller, raycasts and triggers |
 | Scene files | nlohmann/json 3.12 | Readable text files that work well with Git |
 | Move/rotate/scale handles | ImGuizmo | Avoids writing 3D handles ourselves |
+| Model and picture files | cgltf, tinyobjloader and stb_image | Tiny readers for .glb, .gltf, .obj, .png and .jpg; raylib already brings two of them |
 | Tests | doctest | Small and quick to compile |
 | Scripting (later) | Lua 5.4 with sol2 | Simple C++ bindings |
 

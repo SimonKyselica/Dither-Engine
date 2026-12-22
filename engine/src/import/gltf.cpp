@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <string_view>
+#include <utility>
 
 #include "external/cgltf.h"
 

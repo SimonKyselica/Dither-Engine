@@ -1,9 +1,12 @@
 // Reads .obj files. They are simpler than glTF: no parents, no rotation, and the
 // material is in a second file.
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <sstream>
+#include <utility>
 
 #include "tiny_obj_loader.h"
 
