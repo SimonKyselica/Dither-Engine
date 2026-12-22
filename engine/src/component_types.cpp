@@ -4,6 +4,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "engine/render_settings.h"
+
 #include "json_text.h"
 
 namespace engine {
@@ -141,6 +143,32 @@ const std::vector<Field>& ModelSettingsFields() {
                  {.dragSpeed = 0.01f, .minimum = 0.0001f, .maximum = 10000.0f}),
         Describe("longestEdge", FieldKind::Float, &ModelSettings::longestEdge,
                  {.minimum = 0.0f, .maximum = 1000.0f}),
+    };
+    return fields;
+}
+
+const std::vector<Field>& LookFields() {
+    static const std::vector<Field> fields = {
+        Describe("lowResolution", FieldKind::Bool, &RenderSettings::lowResolution),
+        Describe("width", FieldKind::Integer, &RenderSettings::width,
+                 {.minimum = 64, .maximum = 4096}),
+        Describe("height", FieldKind::Integer, &RenderSettings::height,
+                 {.minimum = 64, .maximum = 4096}),
+        Describe("vertexSnapping", FieldKind::Bool, &RenderSettings::vertexSnapping),
+        Describe("snapStep", FieldKind::Float, &RenderSettings::snapStep,
+                 {.minimum = 0.25f, .maximum = 4.0f}),
+        Describe("textureWarping", FieldKind::Bool, &RenderSettings::textureWarping),
+        Describe("warpAmount", FieldKind::Float, &RenderSettings::warpAmount,
+                 {.minimum = 0.0f, .maximum = 1.0f}),
+        Describe("colorReduction", FieldKind::Bool, &RenderSettings::colorReduction),
+        Describe("dithering", FieldKind::Bool, &RenderSettings::dithering),
+        Describe("smallTextures", FieldKind::Bool, &RenderSettings::smallTextures),
+        Describe("textureSize", FieldKind::Integer, &RenderSettings::textureSize,
+                 {.minimum = 8, .maximum = 4096}),
+        Describe("textureColors", FieldKind::Integer, &RenderSettings::textureColors,
+                 {.minimum = 2, .maximum = 256}),
+        Describe("lighting", FieldKind::Bool, &RenderSettings::lighting),
+        Describe("fog", FieldKind::Bool, &RenderSettings::fog),
     };
     return fields;
 }

@@ -21,14 +21,14 @@
 #include "assets.h"
 #include "editor_ui.h"
 #include "look_panel.h"
+#include "projects.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 struct Options {
-    fs::path gameLibrary;
-    fs::path project = DEFAULT_PROJECT;
+    fs::path project;
     fs::path scene;
     // For automatic checks: quit after this many frames, optionally saving a
     // picture of the last one.
@@ -41,13 +41,10 @@ struct Options {
 };
 
 bool ParseOptions(int argc, char** argv, Options& options) {
-    options.gameLibrary = fs::path(GetApplicationDirectory()) / DEFAULT_GAME_LIBRARY;
     for (int i = 1; i < argc; ++i) {
         const std::string_view name = argv[i];
         const char* value = i + 1 < argc ? argv[++i] : nullptr;
-        if (value && name == "--game") {
-            options.gameLibrary = value;
-        } else if (value && name == "--project") {
+        if (value && name == "--project") {
             options.project = value;
         } else if (value && name == "--scene") {
             options.scene = value;
@@ -68,17 +65,16 @@ bool ParseOptions(int argc, char** argv, Options& options) {
             options.camera = view;
         } else {
             std::fprintf(stderr,
-                         "Usage: editor [--project <folder>] [--scene <file>] [--game <library>]\n"
-                         "              [--play on|off] [--effects on|off] [--select <object or file>]\n"
+                         "Usage: editor [--project <folder>] [--scene <file>] [--play on|off]\n"
+                         "              [--effects on|off] [--select <object or file>]\n"
                          "              [--camera x,y,z,yaw,pitch] [--frames <count>]\n"
                          "              [--screenshot <file.png>]\n");
             return false;
         }
     }
-    if (options.scene.empty()) {
-        options.scene = options.project / "scenes" / "test_room.scene";
+    if (!options.scene.empty()) {
+        options.scene = fs::absolute(options.scene);
     }
-    options.scene = fs::absolute(options.scene);
     return true;
 }
 
@@ -102,7 +98,8 @@ void UpdateWindowTitle(const Editor& editor) {
                                  ? "New scene"
                                  : engine::PathText(editor.sceneFile.filename());
     const bool unsaved = editor.edited || !editor.history.IsSaved();
-    const std::string title = name + (unsaved ? "*" : "") + " - Dither Engine";
+    const std::string title =
+        name + (unsaved ? "*" : "") + " - " + editor.project.name + " - Dither Engine";
     if (title != shown) {
         SetWindowTitle(title.c_str());
         shown = title;
@@ -127,24 +124,42 @@ void TakeDroppedFiles(Editor& editor) {
         files.push_back(engine::PathFromText(dropped.paths[i]));
     }
     UnloadDroppedFiles(dropped);
-    if (editor.dialog == Dialog::None) {
+    if (editor.dialog != Dialog::None) {
+        return;
+    }
+    if (files.size() == 1 && IsProject(files.front())) {
+        AskToSaveBefore(editor, [folder = files.front()](Editor& e) { OpenProject(e, folder); });
+    } else {
         ImportFiles(editor, files);
     }
 }
 
 int RunEditor(const Options& options) {
     Editor editor;
-    editor.gameLibrary = options.gameLibrary;
     if (options.camera) {
         editor.camera.SetView(*options.camera);
     }
-    SetAllEffects(editor.look, options.effects);
     engine::LoadBasicShapes(editor.renderer);
-    OpenProject(editor, fs::absolute(options.project));
+    const bool automatic = options.frameLimit > 0; // must not depend on, or change, anything
+    fs::path project = options.project;
+    if (!automatic) {
+        editor.recentProjectsFile = fs::path(GetApplicationDirectory()) / "recent-projects.txt";
+        const std::vector<fs::path> recent = RecentProjects(editor);
+        if (project.empty() && !recent.empty()) {
+            project = recent.front();
+        }
+    }
+    OpenProject(editor, fs::absolute(project.empty() ? fs::path(DEFAULT_PROJECT) : project));
+    if (!options.effects) {
+        SetAllEffects(editor.project.look, false);
+    }
+    editor.saveSettings = !automatic;
+    editor.openFiles = !automatic;
 
-    NewScene(editor); // something to show if the scene file has a problem
-    const bool gameLoaded = LoadGame(editor);
-    const bool sceneOpened = OpenScene(editor, options.scene);
+    bool sceneOpened = !editor.sceneFile.empty();
+    if (!options.scene.empty()) {
+        sceneOpened = OpenScene(editor, options.scene);
+    }
     editor.selected = editor.world.Find(options.select);
     if (editor.selected == engine::kNoEntity && !options.select.empty()) {
         SelectFile(editor, engine::Asset(options.select));
@@ -154,7 +169,8 @@ int RunEditor(const Options& options) {
         StartPlaying(editor);
     }
 
-    for (int frame = 1; !editor.quit; ++frame) {
+    // Frames while the code is being built do not count.
+    for (int frame = 1; !editor.quit; frame += editor.build.IsRunning() ? 0 : 1) {
         if (WindowShouldClose()) {
             if (editor.dialog == Dialog::None) {
                 AskToSaveBefore(editor, [](Editor& e) { e.quit = true; });
@@ -169,7 +185,8 @@ int RunEditor(const Options& options) {
         rlImGuiBegin();
         DrawEditor(editor);
         rlImGuiEnd();
-        const bool lastFrame = options.frameLimit > 0 && frame >= options.frameLimit;
+        const bool lastFrame =
+            automatic && frame >= options.frameLimit && !editor.build.IsRunning();
         if (lastFrame && !options.screenshot.empty()) {
             SaveScreenshot(options.screenshot);
         }
@@ -179,7 +196,7 @@ int RunEditor(const Options& options) {
             break;
         }
     }
-    return gameLoaded && sceneOpened ? 0 : 1;
+    return sceneOpened && !editor.codeOutdated ? 0 : 1;
 }
 
 } // namespace

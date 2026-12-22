@@ -133,12 +133,6 @@ bool StopFirst(Editor& editor) {
 
 } // namespace
 
-void OpenProject(Editor& editor, const fs::path& folder) {
-    editor.projectFolder = folder;
-    editor.library.Open(folder);
-    editor.world.prefabs = &editor.library;
-}
-
 void UpdateAssets(Editor& editor) {
     const double now = ImGui::GetTime();
     if (now < editor.nextAssetCheck || editor.fileEdit || ImGui::IsAnyItemActive() ||

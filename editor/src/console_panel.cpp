@@ -6,6 +6,8 @@
 
 #include "imgui.h"
 
+#include "project_panel.h"
+
 using engine::LogLevel;
 
 void DrawConsolePanel(Editor& editor) {
@@ -57,6 +59,12 @@ void DrawConsolePanel(Editor& editor) {
         ImGui::TextUnformatted(text.c_str());
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
+        if (!line.file.empty() && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Double-click to open the file");
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                OpenInOwnProgram(line.file);
+            }
+        }
         if (ImGui::BeginPopupContextItem("line")) {
             if (ImGui::MenuItem("Copy")) {
                 ImGui::SetClipboardText(line.text.c_str());

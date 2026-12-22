@@ -3,6 +3,7 @@
 #include <cctype>
 
 #include "imgui.h"
+#include "imgui_stdlib.h"
 
 #include "drag_and_drop.h"
 
@@ -92,6 +93,12 @@ bool DrawValue(Editor& editor, const Field& field, FieldValue& value) {
         return ImGui::DragFloat(label.c_str(), &std::get<float>(value), field.dragSpeed,
                                 field.minimum, field.maximum, "%.3f",
                                 ImGuiSliderFlags_ClampOnInput);
+    case FieldKind::Integer:
+        return ImGui::DragInt(label.c_str(), &std::get<int>(value), 0.1f,
+                              static_cast<int>(field.minimum), static_cast<int>(field.maximum),
+                              "%d", ImGuiSliderFlags_ClampOnInput);
+    case FieldKind::Text:
+        return ImGui::InputText(label.c_str(), &std::get<std::string>(value));
     case FieldKind::Vector:
         return ImGui::DragFloat3(label.c_str(), &std::get<Vec3>(value).x, field.dragSpeed);
     case FieldKind::Color:

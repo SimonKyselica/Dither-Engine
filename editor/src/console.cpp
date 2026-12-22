@@ -21,8 +21,17 @@ void Console::Add(engine::LogLevel level, const std::string& text) {
         ++lines_.back().count;
         return;
     }
-    lines_.push_back({level, text});
+    lines_.push_back({.level = level, .text = text, .file = {}});
     if (lines_.size() > kMostLines) {
         lines_.pop_front();
     }
+}
+
+void Console::AddFromBuild(engine::LogLevel level, const std::string& text,
+                           const std::filesystem::path& file) {
+    lines_.push_back({.level = level, .text = text, .fromBuild = true, .file = file});
+}
+
+void Console::ClearBuild() {
+    std::erase_if(lines_, [](const Line& line) { return line.fromBuild; });
 }

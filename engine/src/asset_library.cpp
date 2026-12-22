@@ -117,6 +117,17 @@ AssetLibrary::~AssetLibrary() {
 }
 
 void AssetLibrary::Open(const fs::path& project) {
+    // Forget the project before. Two projects can have files with the same name.
+    for (auto& [file, model] : impl_->models) {
+        impl_->ForgetModel(model, nullptr);
+    }
+    for (const auto& [file, state] : impl_->known) {
+        impl_->renderer.RemoveTexture(file);
+        impl_->renderer.RemoveMaterial(file);
+    }
+    impl_->models.clear();
+    impl_->prefabs.clear();
+    impl_->known.clear();
     impl_->project = project;
     impl_->ListFiles();
 }
@@ -232,7 +243,8 @@ void AssetLibrary::Impl::ListFiles() {
          entry.increment(error)) {
         const std::string name = PathText(entry->path().filename());
         std::error_code ignored;
-        if (name.starts_with('.')) {
+        // The build folder is full of files, but none of them are ours.
+        if (name.starts_with('.') || (entry.depth() == 0 && name == "build")) {
             if (entry->is_directory(ignored)) {
                 entry.disable_recursion_pending();
             }

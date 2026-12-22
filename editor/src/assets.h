@@ -7,8 +7,6 @@
 
 // Everything the editor does with the files of a project, except scenes.
 
-void OpenProject(Editor& editor, const std::filesystem::path& folder);
-
 // Loads files again when another program has saved them, such as Blender. Call
 // once per frame.
 void UpdateAssets(Editor& editor);

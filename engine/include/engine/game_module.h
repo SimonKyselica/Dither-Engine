@@ -2,14 +2,29 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "engine/api.h"
-#include "engine/game.h"
+#include "engine/script_type.h"
 
 namespace engine {
 
-// Loads a game library while the program is running, and can swap it for a
-// newer build.
+// Increase this when World, Script, a component or anything else that game code
+// uses changes shape. The editor then refuses game libraries built against the old
+// version instead of crashing.
+inline constexpr int kGameApiVersion = 6;
+
+// On Windows, std::string and std::vector have another shape in Debug builds, so
+// the game must be built in the same way as the editor.
+#if defined(NDEBUG)
+inline constexpr bool kIsDebugBuild = false;
+#else
+inline constexpr bool kIsDebugBuild = true;
+#endif
+
+// Loads a game library while the program is running, and can swap it for a newer
+// build. Stop all scripts before that, because their code is inside the library.
 class GameModule {
 public:
     GameModule() = default;
@@ -21,22 +36,20 @@ public:
     // false, explains why in `error`, and leaves nothing loaded.
     ENGINE_API bool Load(const std::filesystem::path& library, std::string& error);
     ENGINE_API void Unload();
+    bool IsLoaded() const { return handle_ != nullptr; }
 
-    // Replaces the game object with a new one, so that every Play starts fresh.
-    // Does nothing when nothing is loaded.
-    ENGINE_API void RestartGame();
+    // The scripts of the game, sorted by name.
+    const std::vector<ScriptType>& Scripts() const { return scripts_; }
 
-    // The running game, or nullptr when nothing is loaded.
-    Game* GetGame() const { return game_; }
+    // Returns nullptr when there is no such script.
+    ENGINE_API const ScriptType* FindScript(std::string_view name) const;
 
     // True when the library file has changed since the last Load.
     ENGINE_API bool HasNewBuild() const;
 
 private:
     void* handle_ = nullptr;
-    Game* game_ = nullptr;
-    Game* (*create_)() = nullptr;
-    void (*destroy_)(Game*) = nullptr;
+    std::vector<ScriptType> scripts_;
     std::filesystem::path source_;
     std::filesystem::path loadedCopy_;
     std::filesystem::file_time_type sourceTime_{};

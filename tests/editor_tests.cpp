@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "assets.h"
 #include "editor_ui.h"
 #include "objects.h"
+#include "projects.h"
 #include "scene_overlay.h"
 #include "ui_test_hooks.h"
 
@@ -43,6 +45,7 @@ class User {
 public:
     fs::path project = fs::temp_directory_path() /
                        ("dither-editor-" + std::to_string(std::random_device{}()));
+    std::set<std::string> held; // keys of the game, such as "W"
     Editor editor;
 
     User() {
@@ -57,10 +60,14 @@ public:
         io.DisplaySize = {1400, 840};
         StartRecordingItems();
 
-        OpenProject(editor, project);
-        editor.gameLibrary = SANDBOX_GAME;
+        editor.openFiles = false;
+        editor.readControl = [this](engine::ControlId id) {
+            return held.contains(engine::ControlNames()[static_cast<std::size_t>(id)]) ? 1.0f
+                                                                                       : 0.0f;
+        };
         engine::LoadBasicShapes(editor.renderer);
-        NewScene(editor);
+        OpenProject(editor, project);
+        editor.gameLibrary = TEST_GAME;
         REQUIRE(LoadGame(editor));
         Frames(4); // the panels need a moment to find their places
     }
@@ -245,7 +252,9 @@ TEST_CASE("a small scene can be built, played and saved without code") {
     CHECK(user.NameOfSelected() == "Point light");
     CHECK(editor.world.Roots().size() == 5); // with the Camera and the Sun
 
-    // The game only turns something that is called "Cube".
+    user.Click("Cube", "Hierarchy");
+    user.Click("Add component", "Inspector");
+    user.Click("Spin");
     const std::string before = user.Scene();
     user.Click("Play", "##MainMenuBar");
     REQUIRE(editor.playing);

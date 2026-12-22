@@ -63,7 +63,7 @@ float Rounded(float value) {
 Vec3 PointInFrontOfView(const Editor& editor, World& world, bool restsOnGround) {
     constexpr float kFarthest = 8.0f;
     const CameraView& view = editor.camera.View();
-    const PickedObject hit = editor.renderer.Pick(world, view, editor.look, {0.5f, 0.5f}, 1.0f);
+    const PickedObject hit = editor.renderer.Pick(world, view, editor.project.look, {0.5f, 0.5f}, 1.0f);
     Vec3 point = view.position + view.Forward() * 5.0f;
     if (hit.entity != kNoEntity && Length(hit.position - view.position) < kFarthest) {
         point = hit.position;

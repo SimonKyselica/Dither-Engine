@@ -10,3 +10,6 @@ void DrawProjectPanel(Editor& editor);
 void ScanProject(Editor& editor);
 
 bool IsScene(const std::filesystem::path& file);
+
+// Opens a file with the program that the computer uses for it.
+void OpenInOwnProgram(const std::filesystem::path& file);

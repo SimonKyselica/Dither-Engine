@@ -1,7 +1,9 @@
 #include "inspector_panel.h"
 
 #include <cfloat>
+#include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "imgui.h"
@@ -9,10 +11,12 @@
 
 #include "engine/component_types.h"
 #include "engine/prefab.h"
+#include "engine/script.h"
 
 #include "assets.h"
 #include "fields.h"
 #include "file_view.h"
+#include "projects.h"
 
 using namespace engine;
 
@@ -32,6 +36,19 @@ void DrawAddComponent(Editor& editor) {
                 type.add(editor.world, editor.selected);
                 editor.edited = true;
             }
+        }
+        ImGui::SeparatorText("Scripts");
+        for (const ScriptType& type : editor.module.Scripts()) {
+            Scripts* scripts = editor.world.TryGet<Scripts>(editor.selected);
+            if (!(scripts && scripts->Find(type.name)) &&
+                ImGui::MenuItem(Label(type.name).c_str())) {
+                scripts = scripts ? scripts : &editor.world.Add<Scripts>(editor.selected);
+                scripts->list.push_back({type.name, {}});
+                editor.edited = true;
+            }
+        }
+        if (ImGui::MenuItem("New script...")) {
+            editor.dialog = Dialog::NewScript;
         }
         ImGui::EndPopup();
     }
@@ -88,6 +105,48 @@ void DrawMaterialButton(Editor& editor, const MeshRenderer& object, Later& later
     ImGui::SetItemTooltip("A material can be glass, glow, or be seen from both sides.");
 }
 
+void DrawScripts(Editor& editor, const std::optional<Original>& original, Later& later) {
+    Scripts* scripts = editor.world.TryGet<Scripts>(editor.selected);
+    if (!scripts) {
+        return;
+    }
+    Scripts* before =
+        original ? original->prefab->TryGet<Scripts>(original->entity) : nullptr;
+    for (std::size_t i = 0; i < scripts->list.size();) {
+        ScriptSlot& slot = scripts->list[i];
+        const ScriptType* type = editor.module.FindScript(slot.type);
+        Script* running = editor.scripts ? editor.scripts->Find(editor.selected, slot.type) : nullptr;
+        ImGui::PushID(slot.type.c_str());
+        bool keep = true;
+        if (ImGui::CollapsingHeader(Label(slot.type).c_str(), &keep,
+                                    ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (type && running) {
+                // The values that the script has right now. Stop brings the old ones back.
+                DrawFields(editor, type->fields, running);
+            } else if (type) {
+                const ScriptSlot* originalSlot = before ? before->Find(slot.type) : nullptr;
+                editor.edited |= DrawFields(editor, type->savedFields, &slot, originalSlot);
+            } else {
+                ImGui::TextWrapped("%s", editor.build.IsRunning()
+                                             ? "The code is being built..."
+                                         : editor.module.IsLoaded()
+                                             ? "The game code has no script with this name."
+                                             : "Press Build to see the values of this script.");
+            }
+            if (ImGui::SmallButton("Open code")) {
+                later = [&editor, name = slot.type] { OpenScriptFile(editor, name); };
+            }
+        }
+        ImGui::PopID();
+        if (keep) {
+            ++i;
+        } else {
+            scripts->list.erase(scripts->list.begin() + static_cast<std::ptrdiff_t>(i));
+            editor.edited = true;
+        }
+    }
+}
+
 void DrawObject(Editor& editor, Later& later) {
     World& world = editor.world;
     const Entity selected = editor.selected;
@@ -125,6 +184,7 @@ void DrawObject(Editor& editor, Later& later) {
             editor.edited = true;
         }
     }
+    DrawScripts(editor, original, later);
     DrawAddComponent(editor);
 }
 

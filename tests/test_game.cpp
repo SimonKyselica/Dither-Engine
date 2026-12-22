@@ -1,19 +1,27 @@
-#include "engine/game.h"
+#include <cmath>
 
-// Moves "Target" by TEST_STEP per update.
-class TestGame : public engine::Game {
+#include "engine/script.h"
+
+using namespace engine;
+
+// Moves its entity by `step` per update.
+class Mover : public Script {
 public:
-    void OnStart(engine::World& world) override {
-        target_ = world.Find("Target");
-    }
-    void OnUpdate(engine::World& world, float) override {
-        if (world.IsValid(target_)) {
-            world.Get<engine::Transform>(target_).position.x += TEST_STEP;
-        }
-    }
+    float step = TEST_STEP;
 
-private:
-    engine::Entity target_ = engine::kNoEntity;
+    void OnUpdate(float) override { transform().position.x += step; }
 };
+REGISTER_SCRIPT(Mover, step);
 
-ENGINE_GAME(TestGame)
+// Turns around, and says hello.
+class Spin : public Script {
+public:
+    float speed = 45.0f; // degrees per second
+    std::string greeting = "The game has started.";
+
+    void OnStart() override { Log(greeting); }
+    void OnUpdate(float dt) override {
+        transform().rotation.y = std::fmod(transform().rotation.y + speed * dt, 360.0f);
+    }
+};
+REGISTER_SCRIPT(Spin, speed, greeting);

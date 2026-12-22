@@ -28,6 +28,10 @@ FieldValue UnusualValue(const Field& field, float seed) {
         return false;
     case FieldKind::Float:
         return seed / 3.0f;
+    case FieldKind::Integer:
+        return static_cast<int>(seed) + 1000;
+    case FieldKind::Text:
+        return "text " + std::to_string(seed);
     case FieldKind::Vector:
     case FieldKind::Color:
         return Vec3{seed * 0.1f, -seed / 7.0f, seed * 1234.567f};
@@ -126,7 +130,8 @@ std::string OneEntity(const std::string& components) {
 } // namespace
 
 TEST_CASE("every component type is described, and every field really changes") {
-    CHECK(ComponentTypes().size() + 2 == std::tuple_size_v<AllComponents>); // + Name, PrefabLink
+    // Name, PrefabLink and Scripts are special.
+    CHECK(ComponentTypes().size() + 3 == std::tuple_size_v<AllComponents>);
 
     World changed;
     FillWorld(changed);

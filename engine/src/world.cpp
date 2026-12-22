@@ -37,6 +37,9 @@ Entity World::CreateEntity(std::string name, Entity parent) {
 }
 
 void World::DestroyEntity(Entity entity) {
+    if (!IsValid(entity)) {
+        return; // two scripts may want to destroy the same thing
+    }
     std::erase(SiblingsBelow(Parent(entity)), entity);
 
     // Collect everything below first, because destroying changes the lists.

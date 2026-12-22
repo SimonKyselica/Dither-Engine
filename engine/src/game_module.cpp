@@ -1,8 +1,11 @@
 #include "engine/game_module.h"
 
-#include "engine/path_text.h"
-
+#include <algorithm>
+#include <exception>
 #include <system_error>
+
+#include "engine/path_text.h"
+#include "engine/script.h"
 
 #if defined(_WIN32)
     #define WIN32_LEAN_AND_MEAN
@@ -107,39 +110,61 @@ bool GameModule::Load(const fs::path& library, std::string& error) {
 
     const auto version =
         reinterpret_cast<int (*)()>(FindFunction(handle_, "EngineGameApiVersion"));
-    create_ = reinterpret_cast<Game* (*)()>(FindFunction(handle_, "EngineCreateGame"));
-    destroy_ = reinterpret_cast<void (*)(Game*)>(FindFunction(handle_, "EngineDestroyGame"));
-    if (!version || !create_ || !destroy_) {
-        error = "This library has no ENGINE_GAME(...) line, so it is not a game.";
+    const auto isDebugBuild =
+        reinterpret_cast<bool (*)()>(FindFunction(handle_, "EngineGameIsDebugBuild"));
+    const auto scripts = reinterpret_cast<const std::vector<ScriptType>* (*)()>(
+        FindFunction(handle_, "EngineGameScripts"));
+    if (!version) {
+        error = PathText(library.filename()) + " is not a game library.";
         Unload();
         return false;
     }
-    if (version() != kGameApiVersion) {
-        error = "This game was built for a different engine version. Rebuild it.";
+    // Ask for nothing else before this is certain.
+    if (version() != kGameApiVersion || !isDebugBuild || !scripts) {
+        error = "The game code was built for a different version of the engine. Build it again.";
+        Unload();
+        return false;
+    }
+    if (isDebugBuild() != kIsDebugBuild) {
+        error = std::string("The game code is a ") + (isDebugBuild() ? "Debug" : "Release") +
+                " build, but the editor is not. Build it again.";
         Unload();
         return false;
     }
 
-    game_ = create_();
+    scripts_ = *scripts();
+    std::sort(scripts_.begin(), scripts_.end(),
+              [](const auto& a, const auto& b) { return a.name < b.name; });
+    for (std::size_t i = 1; i < scripts_.size(); ++i) {
+        if (scripts_[i].name == scripts_[i - 1].name) {
+            error = "Two scripts are called " + scripts_[i].name + ":\n" + scripts_[i - 1].file +
+                    "\n" + scripts_[i].file;
+            Unload();
+            return false;
+        }
+    }
+    for (ScriptType& type : scripts_) {
+        try {
+            DescribeSavedFields(type);
+        } catch (const std::exception& problem) {
+            error = "The script " + type.name + " cannot be created: " + problem.what();
+            Unload();
+            return false;
+        }
+    }
     error.clear();
     return true;
 }
 
-void GameModule::RestartGame() {
-    if (game_) {
-        destroy_(game_);
-        game_ = create_();
-    }
+const ScriptType* GameModule::FindScript(std::string_view name) const {
+    const auto found = std::find_if(scripts_.begin(), scripts_.end(),
+                                    [name](const auto& type) { return type.name == name; });
+    return found != scripts_.end() ? &*found : nullptr;
 }
 
 void GameModule::Unload() {
-    // The game object must go first: its code is inside the library.
-    if (game_) {
-        destroy_(game_);
-        game_ = nullptr;
-    }
-    create_ = nullptr;
-    destroy_ = nullptr;
+    // This must go first: the functions in it are inside the library.
+    scripts_.clear();
     if (handle_) {
         CloseLibrary(handle_);
         handle_ = nullptr;

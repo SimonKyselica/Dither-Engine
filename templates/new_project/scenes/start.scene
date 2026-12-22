@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "environment": {
+    "skyColor": [0.32, 0.36, 0.45],
+    "ambientColor": [0.35, 0.35, 0.4],
+    "fogStart": 6.0,
+    "fogEnd": 20.0
+  },
+  "entities": [
+    {
+      "name": "Floor",
+      "components": {
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "MeshRenderer": {
+          "mesh": "basic/plane",
+          "material": "",
+          "tint": [0.55, 0.6, 0.5],
+          "lit": true
+        }
+      }
+    },
+    {
+      "name": "Cube",
+      "components": {
+        "Transform": {
+          "position": [0.0, 1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "MeshRenderer": {
+          "mesh": "basic/cube",
+          "material": "",
+          "tint": [0.9, 0.55, 0.3],
+          "lit": true
+        }
+      },
+      "scripts": {
+        "Spin": {}
+      }
+    },
+    {
+      "name": "Sun",
+      "components": {
+        "Transform": {
+          "position": [0.0, 5.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Light": {
+          "type": "Directional",
+          "color": [1.0, 0.95, 0.85],
+          "intensity": 1.0,
+          "range": 8.0
+        }
+      }
+    },
+    {
+      "name": "Camera",
+      "components": {
+        "Transform": {
+          "position": [0.0, 2.0, 5.0],
+          "rotation": [-10.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Camera": {
+          "fieldOfView": 60.0
+        }
+      }
+    }
+  ]
+}

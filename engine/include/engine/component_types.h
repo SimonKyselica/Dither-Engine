@@ -19,10 +19,21 @@ namespace engine {
 
 // Decides how a field is shown and saved.
 // A Material can also be a picture, which is used as it is.
-enum class FieldKind { Bool, Float, Vector, Color, Choice, Mesh, Material, Texture };
+enum class FieldKind {
+    Bool,
+    Float,
+    Integer,
+    Text,
+    Vector,
+    Color,
+    Choice,
+    Mesh,
+    Material,
+    Texture
+};
 
 // A Choice is stored as the position in Field::choices.
-using FieldValue = std::variant<bool, float, Vec3, int, AssetId>;
+using FieldValue = std::variant<bool, float, Vec3, int, AssetId, std::string>;
 
 struct Field {
     std::string name;
@@ -48,7 +59,8 @@ struct ComponentType {
     std::function<void(World&, Entity)> remove;
 };
 
-// Every component except Name and PrefabLink, which all entities have anyway.
+// Every component except Name and PrefabLink, which all entities have anyway, and
+// Scripts, whose values are described in the game code.
 ENGINE_API const std::vector<ComponentType>& ComponentTypes();
 
 // Returns nullptr when there is no such component.
@@ -61,6 +73,9 @@ ENGINE_API const std::vector<Field>& EnvironmentFields();
 // their own.
 ENGINE_API const std::vector<Field>& MaterialFields();
 ENGINE_API const std::vector<Field>& ModelSettingsFields();
+
+// The fields of RenderSettings, which are part of the project file.
+ENGINE_API const std::vector<Field>& LookFields();
 
 // The text of such a file.
 ENGINE_API std::string FieldsToText(const std::vector<Field>& fields, const void* object);

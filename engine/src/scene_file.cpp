@@ -21,7 +21,10 @@ constexpr int kSceneFormat = 1;
 // --- Writing ----------------------------------------------------------------
 //
 // A normal entity:
-//   { "name": ..., "components": {...}, "children": [...] }
+//   { "name": ..., "components": {...}, "scripts": {...}, "children": [...] }
+//
+// "scripts" holds only the values that were set in the Inspector:
+//   { "Door": { "speed": 2.5 } }
 //
 // A copy of a prefab. Its components are only the changed fields, "inside" holds
 // the changes to the entities within the prefab, and "children" is what was
@@ -40,6 +43,64 @@ Json ComponentsToJson(World& world, Entity entity) {
         }
     }
     return components;
+}
+
+Json ValuesToJson(const ScriptSlot& slot) {
+    Json values = Json::object();
+    std::string ignored;
+    for (const auto& [name, value] : slot.values) {
+        values[name] = ParseJson(value, ignored).value_or(Json());
+    }
+    return values;
+}
+
+Json ScriptsToJson(World& world, Entity entity) {
+    Json json = Json::object();
+    if (const Scripts* scripts = world.TryGet<Scripts>(entity)) {
+        for (const ScriptSlot& slot : scripts->list) {
+            json[slot.type] = ValuesToJson(slot);
+        }
+    }
+    return json;
+}
+
+// Null means that a script, or the value of one, is not there any more.
+Json ChangedScripts(World& world, Entity entity, World& prefab, Entity original) {
+    Json json = Json::object();
+    Scripts none;
+    Scripts* now = world.TryGet<Scripts>(entity);
+    Scripts* before = prefab.TryGet<Scripts>(original);
+    now = now ? now : &none;
+    before = before ? before : &none;
+    for (const ScriptSlot& slot : now->list) {
+        const ScriptSlot* old = before->Find(slot.type);
+        Json values = ValuesToJson(slot);
+        if (!old) {
+            json[slot.type] = std::move(values);
+            continue;
+        }
+        Json changed = Json::object();
+        for (const auto& [name, value] : slot.values) {
+            const auto oldValue = old->values.find(name);
+            if (oldValue == old->values.end() || oldValue->second != value) {
+                changed[name] = values[name];
+            }
+        }
+        for (const auto& [name, value] : old->values) {
+            if (!slot.values.contains(name)) {
+                changed[name] = nullptr;
+            }
+        }
+        if (!changed.empty()) {
+            json[slot.type] = std::move(changed);
+        }
+    }
+    for (const ScriptSlot& slot : before->list) {
+        if (!now->Find(slot.type)) {
+            json[slot.type] = nullptr;
+        }
+    }
+    return json;
 }
 
 Json ChangedComponents(World& world, Entity entity, World& prefab, Entity original,
@@ -92,6 +153,7 @@ void WriteChanges(World& world, Entity entity, World& prefab, Entity original, b
     }
     const Json unused = UnusedChanges(world, entity);
     AddTo(json, "components", ChangedComponents(world, entity, prefab, original, isTop), unused);
+    AddTo(json, "scripts", ChangedScripts(world, entity, prefab, original), unused);
 
     Json inside = Json::object();
     std::vector<Entity> found;
@@ -134,9 +196,11 @@ Json EntityToJson(World& world, Entity entity) {
         }
         const Json unused = UnusedChanges(world, entity);
         AddTo(json, "components", ComponentsToJson(world, entity), unused);
+        AddTo(json, "scripts", ScriptsToJson(world, entity), unused);
         AddTo(json, "inside", Json::object(), unused);
     } else {
         json["components"] = ComponentsToJson(world, entity);
+        AddTo(json, "scripts", ScriptsToJson(world, entity), Json::object());
     }
     if (!world.Children(entity).empty()) {
         Json& children = json["children"] = Json::array();
@@ -198,6 +262,10 @@ public:
                 if (!isMissing) {
                     ReadComponents(value, entity);
                 }
+            } else if (key == "scripts") {
+                if (!isMissing) {
+                    ReadScripts(value, entity);
+                }
             } else if (key == "inside" && source != AssetId::None) {
                 if (!isMissing) {
                     ReadInside(value, entity);
@@ -237,8 +305,10 @@ private:
                 unused["components"] = std::move(others);
             }
         }
-        if (const auto inside = json.find("inside"); inside != json.end()) {
-            unused["inside"] = *inside;
+        for (const char* key : {"scripts", "inside"}) {
+            if (const auto changes = json.find(key); changes != json.end()) {
+                unused[key] = *changes;
+            }
         }
         if (!unused.empty()) {
             link.unused = ToShortText(unused);
@@ -260,6 +330,42 @@ private:
                            component ? component : type->add(world_, entity));
             } else if (type->removable) {
                 type->remove(world_, entity);
+            }
+        }
+    }
+
+    // Whether a script or value still exists in the code is seen later, when the
+    // game is played. Here everything is kept.
+    void ReadScripts(const Json& json, Entity entity) {
+        if (!json.is_object()) {
+            Warn("\"scripts\" is not an object");
+            return;
+        }
+        for (const auto& [type, values] : json.items()) {
+            Scripts* scripts = world_.TryGet<Scripts>(entity);
+            if (values.is_null()) {
+                if (scripts) {
+                    std::erase_if(scripts->list,
+                                  [&type](const ScriptSlot& slot) { return slot.type == type; });
+                }
+                continue;
+            }
+            if (!values.is_object()) {
+                Warn("the values of the script \"" + type + "\" are not an object");
+                continue;
+            }
+            scripts = scripts ? scripts : &world_.Add<Scripts>(entity);
+            ScriptSlot* slot = scripts->Find(type);
+            if (!slot) {
+                slot = &scripts->list.emplace_back();
+                slot->type = type;
+            }
+            for (const auto& [name, value] : values.items()) {
+                if (value.is_null()) {
+                    slot->values.erase(name);
+                } else {
+                    slot->values[name] = ToShortText(value);
+                }
             }
         }
     }
@@ -300,6 +406,8 @@ private:
                 world_.Get<Name>(entity).value = value.get<std::string>();
             } else if (key == "components") {
                 ReadComponents(value, entity);
+            } else if (key == "scripts") {
+                ReadScripts(value, entity);
             } else if (key == "inside") {
                 ReadInside(value, entity);
             } else if (key == "children") {

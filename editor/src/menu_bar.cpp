@@ -1,6 +1,7 @@
 #include "menu_bar.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -14,6 +15,7 @@
 #include "assets.h"
 #include "objects.h"
 #include "project_panel.h"
+#include "projects.h"
 
 namespace fs = std::filesystem;
 
@@ -28,9 +30,10 @@ constexpr ImGuiKeyChord kRedo = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z;
 constexpr ImGuiKeyChord kRedoWindows = ImGuiMod_Ctrl | ImGuiKey_Y;
 constexpr ImGuiKeyChord kDuplicate = ImGuiMod_Ctrl | ImGuiKey_D;
 constexpr ImGuiKeyChord kPlay = ImGuiMod_Ctrl | ImGuiKey_P;
+constexpr ImGuiKeyChord kBuild = ImGuiMod_Ctrl | ImGuiKey_B;
 
 struct Commands {
-    bool newScene, save, saveAs, undo, redo, duplicate, togglePlay;
+    bool newScene, save, saveAs, undo, redo, duplicate, togglePlay, build;
 };
 
 Commands ReadShortcuts(const Editor& editor) {
@@ -42,6 +45,12 @@ Commands ReadShortcuts(const Editor& editor) {
     const auto pressed = [](ImGuiKeyChord keys, ImGuiInputFlags flags = 0) {
         return ImGui::Shortcut(keys, ImGuiInputFlags_RouteGlobal | flags);
     };
+    if (editor.gameInput.HasKeyboard()) {
+        // Ctrl and D could mean "crouch and go right" in the game.
+        Commands commands{};
+        commands.togglePlay = pressed(kPlay);
+        return commands;
+    }
     return {
         .newScene = pressed(kNew),
         .save = pressed(kSave),
@@ -51,6 +60,7 @@ Commands ReadShortcuts(const Editor& editor) {
                 pressed(kRedoWindows, ImGuiInputFlags_Repeat),
         .duplicate = pressed(kDuplicate),
         .togglePlay = pressed(kPlay),
+        .build = pressed(kBuild),
     };
 }
 
@@ -76,6 +86,13 @@ void DrawSceneList(Editor& editor, const std::vector<ProjectFile>& files) {
 
 void DrawMenus(Editor& editor, Commands& commands) {
     if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("New project...")) {
+            editor.dialog = Dialog::NewProject;
+        }
+        if (ImGui::MenuItem("Open project...")) {
+            editor.dialog = Dialog::OpenProject;
+        }
+        ImGui::Separator();
         AddMenuItem("New scene", kNew, commands.newScene);
         if (ImGui::BeginMenu("Open scene")) {
             DrawSceneList(editor, editor.projectFiles);
@@ -110,14 +127,16 @@ void DrawMenus(Editor& editor, Commands& commands) {
     }
     if (ImGui::BeginMenu("Create")) {
         DrawCreateMenu(editor, engine::kNoEntity);
+        ImGui::Separator();
+        if (ImGui::MenuItem("New script...")) {
+            editor.dialog = Dialog::NewScript;
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Game")) {
-        AddMenuItem(editor.playing ? "Stop playing" : "Start playing", kPlay, commands.togglePlay,
-                    editor.module.GetGame() != nullptr);
-        if (ImGui::MenuItem("Reload game code")) {
-            LoadGame(editor);
-        }
+        AddMenuItem(editor.playing ? "Stop playing" : "Start playing", kPlay,
+                    commands.togglePlay);
+        AddMenuItem("Build", kBuild, commands.build, !editor.build.IsRunning());
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -128,17 +147,39 @@ void DrawMenus(Editor& editor, Commands& commands) {
     }
 }
 
+void DrawBuildButton(Editor& editor, Commands& commands) {
+    if (editor.build.IsRunning()) {
+        // ### keeps the item the same while its text changes.
+        char label[64];
+        std::snprintf(label, sizeof(label), "Building... %.0f s###Build",
+                      static_cast<double>(editor.build.Seconds()));
+        ImGui::MenuItem(label, nullptr, false, false);
+        return;
+    }
+    if (editor.codeOutdated) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.9f, 0.5f, 1.0f));
+    }
+    commands.build |= ImGui::MenuItem("Build###Build", nullptr, false, HasCode(editor.projectFolder));
+    if (editor.codeOutdated) {
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("The code has changed. Build it to use the new version.");
+    } else {
+        ImGui::SetItemTooltip("Turns your scripts into a program");
+    }
+}
+
 void DrawPlayButton(Editor& editor, Commands& commands) {
     ImGui::Separator();
     if (editor.playing) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.2f, 1.0f));
     }
-    commands.togglePlay |= ImGui::MenuItem(editor.playing ? "Stop" : "Play", nullptr, false,
-                                           editor.module.GetGame() != nullptr);
+    commands.togglePlay |= ImGui::MenuItem(editor.playing ? "Stop" : "Play");
     if (editor.playing) {
         ImGui::PopStyleColor();
     }
-    if (editor.module.HasNewBuild()) {
+    DrawBuildButton(editor, commands);
+    // Someone built the code outside the editor, for example in Visual Studio.
+    if (!editor.build.IsRunning() && editor.module.HasNewBuild()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.9f, 0.5f, 1.0f));
         if (ImGui::MenuItem("Load new build")) {
             LoadGame(editor);
@@ -274,6 +315,147 @@ void DrawReplaceFiles(Editor& editor) {
     }
 }
 
+// --- Projects and scripts
+
+// A path that can be typed, or chosen in the dialog of the system.
+bool DrawFolderInput(Editor& editor, const char* question) {
+    const float button = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
+    ImGui::SetNextItemWidth(460.0f - button - ImGui::GetStyle().ItemSpacing.x);
+    const bool enter = ImGui::InputText("##folder", &editor.folderText,
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Browse...")) {
+        editor.folderDialog.Open(question);
+    }
+    if (const auto folder = editor.folderDialog.TakeResult()) {
+        editor.folderText = engine::PathText(*folder);
+    }
+    return enter;
+}
+
+void DrawNewProject(Editor& editor) {
+    if (ImGui::IsWindowAppearing()) {
+        editor.newName = "My game";
+        // Beside the project that is open now.
+        editor.folderText = engine::PathText(editor.projectFolder.parent_path());
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::TextUnformatted("Name of the game:");
+    ImGui::SetNextItemWidth(460.0f);
+    ImGui::InputText("##project name", &editor.newName, ImGuiInputTextFlags_AutoSelectAll);
+    ImGui::TextUnformatted("Make its folder in:");
+    DrawFolderInput(editor, "Where should the new project go?");
+
+    const char* problem = ProblemWithName(editor.newName);
+    const fs::path parent = engine::PathFromText(editor.folderText);
+    fs::path folder;
+    std::error_code ignored;
+    if (!problem) {
+        folder = parent / engine::PathFromText(editor.newName);
+        problem = !parent.is_absolute()               ? "Type the whole path of the folder."
+                  : !fs::is_directory(parent, ignored) ? "This folder does not exist."
+                  : fs::exists(folder, ignored)        ? "There already is a folder with this name."
+                                                       : nullptr;
+    }
+    ImGui::TextDisabled("%s", problem ? problem : engine::PathText(folder).c_str());
+    ImGui::BeginDisabled(problem != nullptr);
+    const bool make = ImGui::Button("Make project");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+        CloseDialog(editor);
+    } else if (make) {
+        CloseDialog(editor);
+        if (MakeProject(editor, editor.newName, folder)) {
+            AskToSaveBefore(editor, [folder](Editor& e) { OpenProject(e, folder); });
+        }
+    }
+}
+
+void DrawOpenProject(Editor& editor) {
+    if (ImGui::IsWindowAppearing()) {
+        editor.folderText.clear();
+    }
+    fs::path chosen;
+    ImGui::TextUnformatted("Opened before:");
+    for (const fs::path& project : RecentProjects(editor)) {
+        const std::string label = engine::PathText(project.filename()) + "##" +
+                                  engine::PathText(project);
+        if (ImGui::Selectable(label.c_str(), project == editor.projectFolder,
+                              ImGuiSelectableFlags_NoAutoClosePopups)) {
+            chosen = project;
+        }
+        ImGui::SetItemTooltip("%s", engine::PathText(project).c_str());
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Or another folder:");
+    const bool enter = DrawFolderInput(editor, "Which project do you want to open?");
+    const fs::path folder = engine::PathFromText(editor.folderText);
+    std::error_code ignored;
+    const char* problem =
+        editor.folderText.empty()            ? ""
+        : !fs::is_directory(folder, ignored) ? "This folder does not exist."
+        : !IsProject(folder) ? "This folder has no project.json. Opening it makes it a project."
+                             : "";
+    ImGui::TextDisabled("%s", problem);
+    ImGui::BeginDisabled(!fs::is_directory(folder, ignored));
+    if (ImGui::Button("Open") || (enter && IsProject(folder))) {
+        chosen = folder;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+        CloseDialog(editor);
+    } else if (!chosen.empty()) {
+        CloseDialog(editor);
+        AskToSaveBefore(editor, [chosen](Editor& e) { OpenProject(e, chosen); });
+    }
+}
+
+void DrawNewScript(Editor& editor) {
+    if (ImGui::IsWindowAppearing()) {
+        editor.newName.clear();
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::TextUnformatted("What is the script called?");
+    ImGui::SetNextItemWidth(360.0f);
+    const bool enter =
+        ImGui::InputText("##script name", &editor.newName, ImGuiInputTextFlags_EnterReturnsTrue);
+    const std::string name = ScriptNameFrom(editor.newName);
+    const std::string problem = ProblemWithScriptName(editor, name);
+    ImGui::TextDisabled("%s", problem.empty() ? ("Makes scripts/" + name + ".cpp").c_str()
+                                              : problem.c_str());
+    if (editor.world.IsValid(editor.selected)) {
+        ImGui::TextDisabled("It is added to %s.",
+                            editor.world.Get<engine::Name>(editor.selected).value.c_str());
+    }
+    ImGui::BeginDisabled(!problem.empty());
+    const bool make = ImGui::Button("Make script");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+        CloseDialog(editor);
+    } else if (problem.empty() && (make || enter)) {
+        CloseDialog(editor);
+        MakeScript(editor, name);
+    }
+}
+
+void DrawRecover(Editor& editor) {
+    ImGui::TextUnformatted("The editor closed by itself while the game was being played.\n"
+                           "The scene had changes that were not saved.");
+    ImGui::Spacing();
+    if (ImGui::Button("Bring them back")) {
+        CloseDialog(editor);
+        Recover(editor);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Throw them away")) {
+        CloseDialog(editor);
+        RemoveRecoveryCopy(editor);
+    }
+}
+
 void DrawDialog(Editor& editor, Dialog dialog, const char* title, void (*draw)(Editor&)) {
     if (editor.dialog == dialog && !ImGui::IsPopupOpen(title)) {
         ImGui::OpenPopup(title);
@@ -318,6 +500,9 @@ void DrawMenuBar(Editor& editor) {
     if (commands.duplicate) {
         DuplicateSelected(editor);
     }
+    if (commands.build && !editor.build.IsRunning()) {
+        StartBuild(editor);
+    }
     if (commands.togglePlay) {
         editor.playing ? StopPlaying(editor) : StartPlaying(editor);
     }
@@ -327,4 +512,8 @@ void DrawDialogs(Editor& editor) {
     DrawDialog(editor, Dialog::UnsavedChanges, "Unsaved changes", DrawUnsavedChanges);
     DrawDialog(editor, Dialog::SaveAs, "Save scene as", DrawSaveAs);
     DrawDialog(editor, Dialog::ReplaceFiles, "Replace files", DrawReplaceFiles);
+    DrawDialog(editor, Dialog::NewProject, "New project", DrawNewProject);
+    DrawDialog(editor, Dialog::OpenProject, "Open project", DrawOpenProject);
+    DrawDialog(editor, Dialog::NewScript, "New script", DrawNewScript);
+    DrawDialog(editor, Dialog::Recover, "Unsaved changes were found", DrawRecover);
 }

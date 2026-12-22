@@ -28,6 +28,10 @@ std::string ToShortText(const Json& json);
 // Returns nothing and sets `error` if the text is not JSON.
 std::optional<Json> ParseJson(std::string_view text, std::string& error);
 
+// Returns nothing if the JSON has the wrong kind for this field.
+std::optional<FieldValue> ValueFromJson(const Json& json, const Field& field);
+Json ValueToJson(const FieldValue& value, const Field& field);
+
 Json FieldToJson(const Field& field, const void* object);
 Json FieldsToJson(const std::vector<Field>& fields, const void* object);
 

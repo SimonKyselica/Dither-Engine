@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "name": "Sandbox",
+  "startScene": "scenes/test_room.scene",
+  "look": {
+    "lowResolution": true,
+    "width": 320,
+    "height": 240,
+    "vertexSnapping": true,
+    "snapStep": 1.0,
+    "textureWarping": true,
+    "warpAmount": 1.0,
+    "colorReduction": true,
+    "dithering": true,
+    "smallTextures": true,
+    "textureSize": 64,
+    "textureColors": 16,
+    "lighting": true,
+    "fog": true
+  },
+  "input": {
+    "Move right": {
+      "D": 1.0,
+      "A": -1.0,
+      "Left stick X": 1.0
+    },
+    "Move forward": {
+      "W": 1.0,
+      "S": -1.0,
+      "Left stick Y": 1.0
+    },
+    "Look right": {
+      "Mouse X": 0.12,
+      "Right stick X": 150.0
+    },
+    "Look up": {
+      "Mouse Y": 0.12,
+      "Right stick Y": 110.0
+    },
+    "Run": {
+      "Left shift": 1.0,
+      "Left stick button": 1.0
+    },
+    "Jump": {
+      "Space": 1.0,
+      "Gamepad A": 1.0
+    },
+    "Crouch": {
+      "Left control": 1.0,
+      "Gamepad B": 1.0
+    },
+    "Interact": {
+      "E": 1.0,
+      "Gamepad X": 1.0
+    },
+    "Fire": {
+      "Left mouse button": 1.0,
+      "Right trigger": 1.0
+    }
+  }
+}

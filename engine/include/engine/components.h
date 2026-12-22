@@ -1,8 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <map>
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <vector>
 
 #include "engine/asset_id.h"
 #include "engine/math.h"
@@ -13,7 +17,7 @@ namespace engine {
 //
 // To add a component: write its struct here, list it in AllComponents below, and
 // describe its fields in component_types.cpp. Saving, loading and the Inspector
-// then work by themselves. Name and PrefabLink are the exceptions.
+// then work by themselves. Name, PrefabLink and Scripts are the exceptions.
 
 struct Name {
     std::string value;
@@ -24,6 +28,13 @@ struct Transform {
     Vec3 position;
     Vec3 rotation; // degrees
     Vec3 scale{1.0f, 1.0f, 1.0f};
+
+    // Turns towards an angle the short way round, but not further than `step`.
+    // Call it every frame with speed * dt for a smooth movement.
+    void RotateTowardsY(float degrees, float step) {
+        const float left = std::remainder(degrees - rotation.y, 360.0f);
+        rotation.y = std::abs(left) <= step ? degrees : rotation.y + std::copysign(step, left);
+    }
 };
 
 struct MeshRenderer {
@@ -59,7 +70,29 @@ struct PrefabLink {
     std::string unused;
 };
 
-using AllComponents = std::tuple<Name, Transform, MeshRenderer, Light, Camera, PrefabLink>;
+// A script on an entity, as it is saved. This is only text, so a scene can be
+// opened and saved even while the game code does not compile. The running scripts
+// themselves belong to ScriptRunner.
+struct ScriptSlot {
+    std::string type; // the name of the class
+    // What was set in the Inspector, as JSON: {"speed", "2.5"}. All other values
+    // are the ones in the code.
+    std::map<std::string, std::string> values;
+};
+
+// All scripts of an entity. Each kind can only be there once.
+struct Scripts {
+    std::vector<ScriptSlot> list;
+
+    ScriptSlot* Find(const std::string& type) {
+        const auto found = std::find_if(list.begin(), list.end(),
+                                        [&type](const auto& slot) { return slot.type == type; });
+        return found != list.end() ? &*found : nullptr;
+    }
+};
+
+using AllComponents =
+    std::tuple<Name, Transform, MeshRenderer, Light, Camera, PrefabLink, Scripts>;
 
 namespace detail {
 template <typename T, typename List>

@@ -29,7 +29,7 @@ void EditFile(Editor& editor, const std::filesystem::path& file, std::string tex
 
 void DrawPicture(Editor& editor, AssetId picture) {
     editor.library.Load(picture);
-    const Renderer::TextureInfo info = editor.renderer.FindTexture(picture, editor.look);
+    const Renderer::TextureInfo info = editor.renderer.FindTexture(picture, editor.project.look);
     if (info.handle == 0) {
         ImGui::TextWrapped("This picture cannot be read. The Console says why.");
         return;
@@ -40,9 +40,9 @@ void DrawPicture(Editor& editor, AssetId picture) {
         std::min(ImGui::GetContentRegionAvail().x, 220.0f) / std::max(width, height);
     ImGui::Image(static_cast<ImTextureID>(info.handle), {width * scale, height * scale});
     ImGui::TextDisabled("%d x %d pixels", info.width, info.height);
-    if (editor.look.smallTextures) {
+    if (editor.project.look.smallTextures) {
         ImGui::TextWrapped("Shown as in the game, with at most %d pixels and %d colours.",
-                           editor.look.textureSize, editor.look.textureColors);
+                           editor.project.look.textureSize, editor.project.look.textureColors);
     }
 }
 

@@ -8,6 +8,8 @@
 #include "engine/path_text.h"
 #include "engine/scene_file.h"
 
+#include "projects.h"
+
 using engine::Entity;
 using engine::kNoEntity;
 
@@ -135,6 +137,9 @@ bool SaveSceneAs(Editor& editor, const fs::path& file) {
     editor.history.MarkSaved();
     editor.sceneFile = file;
     editor.nextProjectScan = 0.0; // show the new file right away
+    if (editor.project.startScene.empty()) {
+        editor.project.startScene = engine::AssetName(editor.library.NameOf(file));
+    }
     editor.message = "Saved " + engine::PathText(file.filename());
     return true;
 }
@@ -194,21 +199,33 @@ void Redo(Editor& editor) {
 }
 
 void StartPlaying(Editor& editor) {
-    if (editor.playing || !editor.module.GetGame()) {
+    if (editor.playing) {
+        return;
+    }
+    if (editor.build.IsRunning()) {
+        editor.playAfterBuild = true;
+        return;
+    }
+    if (IsCodeOutdated(editor.projectFolder)) {
+        StartBuild(editor, true);
         return;
     }
     CommitEdits(editor);
     editor.sceneBeforePlay = engine::SceneToText(editor.world);
+    KeepRecoveryCopy(editor);
     editor.playing = true;
     editor.panelToFront = "Game";
-    editor.module.RestartGame();
-    editor.module.GetGame()->OnStart(editor.world);
+    editor.input.Reset();
+    editor.input.actions = editor.project.input;
+    editor.scripts = std::make_unique<engine::ScriptRunner>(editor.world, editor.input,
+                                                            editor.module.Scripts());
 }
 
 void StopPlaying(Editor& editor) {
     if (!editor.playing) {
         return;
     }
+    editor.scripts.reset();
     editor.playing = false;
     editor.edited = false;
     editor.panelToFront = "Scene";
@@ -216,4 +233,5 @@ void StopPlaying(Editor& editor) {
     engine::SceneFromText(editor.sceneBeforePlay, editor.world);
     editor.selected = EntityAt(editor.world, place);
     editor.history.Refresh(editor.world); // files may have changed while playing
+    RemoveRecoveryCopy(editor);
 }

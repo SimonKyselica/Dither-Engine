@@ -270,7 +270,7 @@ void DrawSelection(Editor& editor, Entity selected, const SceneOverlay& overlay)
     if (world.TryGet<engine::Camera>(selected)) {
         const CameraView view = ViewFrom(world, selected);
         const float aspect =
-            static_cast<float>(editor.look.width) / static_cast<float>(editor.look.height);
+            static_cast<float>(editor.project.look.width) / static_cast<float>(editor.project.look.height);
         Vec3 corners[4];
         const Vec2 points[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         for (int i = 0; i < 4; ++i) {
@@ -289,7 +289,7 @@ PickedObject UnderMouse(Editor& editor, const PicturePlace& place) {
     const ImVec2 mouse = ImGui::GetMousePos();
     const Vec2 point{(mouse.x - place.corner.x) / place.size.x,
                      (mouse.y - place.corner.y) / place.size.y};
-    return editor.renderer.Pick(editor.world, editor.camera.View(), editor.look, point,
+    return editor.renderer.Pick(editor.world, editor.camera.View(), editor.project.look, point,
                                 place.size.x / place.size.y);
 }
 
@@ -339,13 +339,13 @@ void DrawScenePanel(Editor& editor) {
     }
     HandleObjectKeys(editor);
     DrawToolbar(editor);
-    const PicturePlace place = PlacePicture(editor.look);
+    const PicturePlace place = PlacePicture(editor.project.look);
     if (!place.visible) {
         ImGui::End();
         return;
     }
     const CameraView& view = editor.camera.View();
-    editor.stats = editor.renderer.Render(editor.world, view, editor.look, place.pixelWidth,
+    editor.stats = editor.renderer.Render(editor.world, view, editor.project.look, place.pixelWidth,
                                           place.pixelHeight, editor.scenePicture);
     ShowPicture(editor.scenePicture, place);
     editor.sceneHovered = ImGui::IsItemHovered();
@@ -376,18 +376,33 @@ void DrawScenePanel(Editor& editor) {
 }
 
 void DrawGamePanel(Editor& editor) {
+    editor.gamePanel = {};
     if (!ImGui::Begin("Game")) {
         ImGui::End();
         return;
     }
     const Entity camera = FindCamera(editor.world);
-    const PicturePlace place = PlacePicture(editor.look);
+    const PicturePlace place = PlacePicture(editor.project.look);
     if (camera == kNoEntity) {
         ImGui::TextWrapped("This scene has no Camera. Add one with Create > Camera.");
     } else if (place.visible) {
-        editor.renderer.Render(editor.world, ViewFrom(editor.world, camera), editor.look,
+        editor.renderer.Render(editor.world, ViewFrom(editor.world, camera), editor.project.look,
                                place.pixelWidth, place.pixelHeight, editor.gamePicture);
         ShowPicture(editor.gamePicture, place);
+        editor.gamePanel.hovered = ImGui::IsItemHovered();
+        editor.gamePanel.clicked = ImGui::IsItemClicked();
+        const char* hint = editor.gameInput.HasMouse()   ? "Esc: use the editor"
+                           : editor.gameInput.IsPaused() ? "Click here to go on playing"
+                                                         : nullptr;
+        if (hint) {
+            const ImVec2 size = ImGui::CalcTextSize(hint);
+            const ImVec2 low{place.corner.x + 6, place.corner.y + 6};
+            ImDrawList& list = *ImGui::GetWindowDrawList();
+            list.AddRectFilled(low, {low.x + size.x + 12, low.y + size.y + 6},
+                               IM_COL32(0, 0, 0, 150), 4.0f);
+            list.AddText({low.x + 6, low.y + 3}, IM_COL32(230, 230, 230, 255), hint);
+        }
     }
+    editor.gamePanel.focused = ImGui::IsWindowFocused();
     ImGui::End();
 }

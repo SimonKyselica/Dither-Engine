@@ -18,6 +18,6 @@ include(cmake/Dependencies.cmake)
 include(cmake/EngineTargets.cmake)
 
 add_subdirectory(engine)
+include(cmake/GamePackage.cmake)
 add_subdirectory(editor)
-add_subdirectory(projects/sandbox)
 add_subdirectory(tests)

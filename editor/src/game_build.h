@@ -1,0 +1,68 @@
+#pragma once
+
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "engine/log.h"
+
+#include "process.h"
+
+// Turns the scripts of a project into a library that the editor can load. CMake
+// and the compiler do the work, in the background.
+
+// --- Where things are.
+
+// A project without a CMakeLists.txt has no code, which is fine.
+bool HasCode(const std::filesystem::path& project);
+std::filesystem::path GameLibraryOf(const std::filesystem::path& project);
+
+// Whether something changed since the last successful build: a script, or the
+// engine itself.
+bool IsCodeOutdated(const std::filesystem::path& project);
+
+// --- What the compiler said.
+
+struct BuildMessage {
+    engine::LogLevel level = engine::LogLevel::Error;
+    std::string text;
+    std::filesystem::path file; // where the mistake is, if that is known
+};
+
+// Finds the errors and warnings in everything that was printed.
+std::vector<BuildMessage> ReadBuildOutput(const std::vector<std::string>& lines,
+                                          const std::filesystem::path& project, bool failed);
+
+// --- Building.
+
+struct BuildResult {
+    bool succeeded = false;
+    float seconds = 0.0f;
+    std::vector<BuildMessage> messages;
+};
+
+class GameBuild {
+public:
+    // Returns false and explains why if CMake cannot be started.
+    bool Start(const std::filesystem::path& project, std::string& error);
+    void Stop() { process_.Stop(); running_ = false; }
+
+    bool IsRunning() const { return running_; }
+    float Seconds() const;
+
+    // Call often. Returns the result once, when the build has ended.
+    std::optional<BuildResult> Update();
+
+private:
+    bool StartCompiling(std::string& error);
+
+    std::filesystem::path project_;
+    Process process_;
+    std::vector<std::string> output_;
+    std::vector<std::string> configureCommand_; // empty when that step is done
+    bool running_ = false;
+    std::chrono::steady_clock::time_point started_;
+    std::filesystem::file_time_type startTime_; // on the clock that files use
+};

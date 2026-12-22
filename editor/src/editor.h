@@ -2,22 +2,38 @@
 
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "engine/asset_library.h"
 #include "engine/game_module.h"
+#include "engine/input.h"
+#include "engine/project.h"
 #include "engine/render_settings.h"
 #include "engine/renderer.h"
+#include "engine/script_runner.h"
 #include "engine/world.h"
 
 #include "console.h"
 #include "fly_camera.h"
+#include "folder_dialog.h"
+#include "game_build.h"
+#include "game_input.h"
 #include "history.h"
 
 enum class Tool { Move, Rotate, Scale };
-enum class Dialog { None, UnsavedChanges, SaveAs, ReplaceFiles };
+enum class Dialog {
+    None,
+    UnsavedChanges,
+    SaveAs,
+    ReplaceFiles,
+    NewProject,
+    OpenProject,
+    NewScript,
+    Recover
+};
 
 // A file or folder in the Project panel.
 struct ProjectFile {
@@ -31,18 +47,26 @@ struct FileToCopy {
     std::filesystem::path to;
 };
 
+// The Input panel waits for a key that should belong to an action.
+struct InputListening {
+    int action = -1;
+    bool ready = false;
+};
+
 // Everything the editor's panels share.
 struct Editor {
     // First, so that it is destroyed last and catches every message.
     Console console;
     engine::World world;
-    // Declared after the world, so it is destroyed first.
+    // The order matters here: what comes last is destroyed first. The code of the
+    // running scripts is inside the module.
     engine::GameModule module;
+    engine::Input input;
+    std::unique_ptr<engine::ScriptRunner> scripts; // only while playing
     engine::Renderer renderer;
     engine::AssetLibrary library{renderer};
     engine::Picture scenePicture;
     engine::Picture gamePicture;
-    engine::RenderSettings look;
     engine::RenderStats stats;
     FlyCamera camera{{.position = {2.4f, 1.8f, 5.3f}, .yaw = 20.0f, .pitch = -6.0f}};
     bool sceneHovered = false;
@@ -63,8 +87,21 @@ struct Editor {
     std::optional<FileChange> fileEdit;
     History history;
 
-    std::filesystem::path gameLibrary;
+    engine::Project project;
     std::filesystem::path projectFolder;
+    std::string savedProject; // the settings as they were saved last
+    std::optional<std::string> projectFileText; // exactly what is in the file
+    bool projectFileBroken = false;
+    bool saveSettings = true;
+    double nextSettingsCheck = 0.0;
+    std::filesystem::path recentProjectsFile;
+
+    GameBuild build;
+    std::filesystem::path gameLibrary;
+    bool codeOutdated = false; // Build has something to do
+    bool playAfterBuild = false;
+    bool openFiles = true; // in other programs; automatic tests switch it off
+
     std::vector<ProjectFile> projectFiles;
     double nextProjectScan = 0.0;
     double nextAssetCheck = 0.0;
@@ -74,17 +111,25 @@ struct Editor {
 
     bool playing = false;
     std::string sceneBeforePlay;
+    GameInput gameInput;
+    GameInput::Panel gamePanel; // how it was in the last frame
+    engine::ControlReader readControl = engine::ReadControl;
+    InputListening listening;
 
     Dialog dialog = Dialog::None;
     std::function<void(Editor&)> afterSaving; // what the user wanted to do
     std::string nameToSave;
     std::vector<FileToCopy> filesToCopy; // while asking whether to replace files
+    std::string newName;                 // of a project or script
+    std::string folderText;
+    FolderDialog folderDialog;
 
     std::string panelToFront; // the panel to show on the next frame
     bool resetLayout = false;
     bool quit = false;
 };
 
+// Loads the library that was built last.
 bool LoadGame(Editor& editor);
 
 // Shows a problem in the menu bar and the Console.
@@ -110,5 +155,6 @@ void Redo(Editor& editor);
 
 // --- Play remembers the scene, and Stop brings it back. Whatever the game does
 // in between never ends up in the scene file.
+// Play builds the code first if it has changed.
 void StartPlaying(Editor& editor);
 void StopPlaying(Editor& editor);

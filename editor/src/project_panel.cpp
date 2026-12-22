@@ -34,7 +34,7 @@ std::vector<ProjectFile> ReadFolder(const fs::path& folder, int depth) {
         const std::string name = engine::PathText(entry->path().filename());
         // Blender keeps the previous version of a file as .blend1.
         if (name.starts_with('.') || name.ends_with(".tmp") || name.ends_with(".import") ||
-            name.ends_with(".blend1")) {
+            name.ends_with(".blend1") || (depth == 0 && name == "build")) {
             continue;
         }
         std::error_code ignored;
@@ -48,10 +48,6 @@ std::vector<ProjectFile> ReadFolder(const fs::path& folder, int depth) {
         return a.folder != b.folder ? a.folder : a.path < b.path; // folders first
     });
     return files;
-}
-
-void OpenInOwnProgram(const fs::path& file) {
-    OpenURL(engine::PathText(fs::path(file).make_preferred()).c_str());
 }
 
 const char* HintFor(FileKind kind) {
@@ -98,6 +94,12 @@ void DrawFile(Editor& editor, const fs::path& path, const std::string& name) {
             ImGui::MenuItem("Add to the scene")) {
             AddToScene(editor, file);
         }
+        const std::string scene = engine::AssetName(file);
+        if (kind == FileKind::Scene &&
+            ImGui::MenuItem("Start the project with this scene", nullptr,
+                            editor.project.startScene == scene)) {
+            editor.project.startScene = scene;
+        }
         if (ImGui::MenuItem("Open in its own program")) {
             OpenInOwnProgram(path);
         }
@@ -134,6 +136,10 @@ void DrawFiles(Editor& editor, const std::vector<ProjectFile>& files) {
 
 } // namespace
 
+void OpenInOwnProgram(const fs::path& file) {
+    OpenURL(engine::PathText(fs::path(file).make_preferred()).c_str());
+}
+
 bool IsScene(const fs::path& file) {
     return engine::KindOfFile(engine::PathText(file.filename())) == FileKind::Scene;
 }
@@ -142,6 +148,7 @@ void ScanProject(Editor& editor) {
     const double now = ImGui::GetTime();
     if (now >= editor.nextProjectScan) {
         editor.projectFiles = ReadFolder(editor.projectFolder, 0);
+        editor.codeOutdated = IsCodeOutdated(editor.projectFolder);
         editor.nextProjectScan = now + kSecondsBetweenScans;
     }
 }

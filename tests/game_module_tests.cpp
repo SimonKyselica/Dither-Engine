@@ -6,6 +6,8 @@
 #include <string>
 
 #include "engine/game_module.h"
+#include "engine/input.h"
+#include "engine/script_runner.h"
 
 namespace fs = std::filesystem;
 using namespace engine;
@@ -16,10 +18,15 @@ float TargetX(World& world) {
     return world.Get<Transform>(world.Find("Target")).position.x;
 }
 
-void StartAndUpdate(GameModule& module, World& world, int updates) {
-    module.GetGame()->OnStart(world);
+void AddMover(World& world) {
+    world.Add<Scripts>(world.CreateEntity("Target")).list.push_back({"Mover", {}});
+}
+
+void Play(const GameModule& module, World& world, int updates) {
+    Input input;
+    ScriptRunner scripts(world, input, module.Scripts());
     for (int i = 0; i < updates; ++i) {
-        module.GetGame()->OnUpdate(world, 1.0f / 60.0f);
+        scripts.Update(1.0f / 60.0f);
     }
 }
 
@@ -27,49 +34,34 @@ void StartAndUpdate(GameModule& module, World& world, int updates) {
 
 TEST_CASE("a separately built game library changes an entity") {
     World world;
-    world.CreateEntity("Target");
+    AddMover(world);
     GameModule module;
     std::string error;
 
     REQUIRE_MESSAGE(module.Load(TEST_GAME_V1, error), error);
-    StartAndUpdate(module, world, 3);
-
+    CHECK(module.IsLoaded());
+    REQUIRE(module.Scripts().size() == 2);
+    CHECK(module.FindScript("Mover") == &module.Scripts()[0]);
+    CHECK(module.FindScript("Nothing") == nullptr);
+    CHECK(fs::path(module.Scripts()[0].file).filename() == "test_game.cpp");
+    Play(module, world, 3);
     CHECK(TargetX(world) == 3.0f);
-}
-
-TEST_CASE("restarting makes a new game object") {
-    World world;
-    world.CreateEntity("Target");
-    GameModule module;
-    std::string error;
-    module.RestartGame(); // nothing loaded yet
-    CHECK(module.GetGame() == nullptr);
-    REQUIRE_MESSAGE(module.Load(TEST_GAME_V1, error), error);
-    StartAndUpdate(module, world, 3);
-
-    module.RestartGame();
-
-    // Only OnStart tells a game object which entity to move, so a new one does
-    // nothing yet.
-    REQUIRE(module.GetGame() != nullptr);
-    module.GetGame()->OnUpdate(world, 1.0f / 60.0f);
-    CHECK(TargetX(world) == 3.0f);
-    StartAndUpdate(module, world, 1);
-    CHECK(TargetX(world) == 4.0f);
 }
 
 TEST_CASE("the world still works after the game library is unloaded") {
     World world;
-    world.CreateEntity("Target");
+    AddMover(world);
     GameModule module;
     std::string error;
     REQUIRE_MESSAGE(module.Load(TEST_GAME_V1, error), error);
-    StartAndUpdate(module, world, 1);
+    Play(module, world, 1);
 
     module.Unload();
 
-    CHECK(module.GetGame() == nullptr);
+    CHECK_FALSE(module.IsLoaded());
+    CHECK(module.Scripts().empty());
     CHECK(TargetX(world) == 1.0f);
+    CHECK(world.Get<Scripts>(world.Find("Target")).list.size() == 1);
     const Entity extra = world.CreateEntity("Extra");
     world.DestroyEntity(extra);
     CHECK(world.Find("Extra") == kNoEntity);
@@ -86,11 +78,11 @@ TEST_CASE("reloading runs the new code after the file is replaced") {
     fs::copy_file(TEST_GAME_V1, library, fs::copy_options::overwrite_existing);
 
     World world;
-    world.CreateEntity("Target");
+    AddMover(world);
     GameModule module;
     std::string error;
     REQUIRE_MESSAGE(module.Load(library, error), error);
-    StartAndUpdate(module, world, 1);
+    Play(module, world, 1);
     CHECK(TargetX(world) == 1.0f);
     CHECK_FALSE(module.HasNewBuild());
 
@@ -99,7 +91,7 @@ TEST_CASE("reloading runs the new code after the file is replaced") {
     CHECK(module.HasNewBuild());
 
     REQUIRE_MESSAGE(module.Load(library, error), error);
-    StartAndUpdate(module, world, 1);
+    Play(module, world, 1);
     CHECK(TargetX(world) == 11.0f);
     CHECK_FALSE(module.HasNewBuild());
 
@@ -117,11 +109,11 @@ TEST_CASE("bad libraries give an error instead of crashing") {
     }
     SUBCASE("a library that is not a game") {
         CHECK_FALSE(module.Load(TEST_NOT_A_GAME, error));
-        CHECK(error.find("ENGINE_GAME") != std::string::npos);
+        CHECK(error.find("not a game library") != std::string::npos);
     }
     SUBCASE("a game built for another engine version") {
         CHECK_FALSE(module.Load(TEST_OLD_GAME, error));
-        CHECK(error.find("Rebuild") != std::string::npos);
+        CHECK(error.find("Build it again") != std::string::npos);
     }
-    CHECK(module.GetGame() == nullptr);
+    CHECK_FALSE(module.IsLoaded());
 }

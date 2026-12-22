@@ -10,13 +10,18 @@ add_library(engine SHARED
     src/import/gltf.cpp
     src/import/model.cpp
     src/import/obj.cpp
+    src/input.cpp
+    src/input_devices.cpp
     src/json_text.cpp
     src/log.cpp
     src/matrix.cpp
     src/mesh.cpp
     src/prefab.cpp
+    src/project.cpp
     src/render/renderer.cpp
     src/scene_file.cpp
+    src/script_runner.cpp
+    src/script_type.cpp
     src/third_party.cpp
     src/world.cpp)
 

@@ -39,8 +39,8 @@ public:
     // New entities always get a Name and a Transform.
     ENGINE_API Entity CreateEntity(std::string name, Entity parent = kNoEntity);
 
-    // Also destroys everything below the entity. Do not call this while looping
-    // over a View; collect the entities first.
+    // Also destroys everything below the entity. Does nothing if it is already
+    // gone. Do not call this while looping over a View; collect the entities first.
     ENGINE_API void DestroyEntity(Entity entity);
 
     // Copies an entity with all its components and everything below it. The copy

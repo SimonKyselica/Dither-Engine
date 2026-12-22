@@ -1,6 +1,7 @@
 #include "json_text.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace engine {
 namespace {
@@ -40,53 +41,6 @@ void Write(const Json& value, int depth, std::string& out) {
     out += isObject ? '}' : ']';
 }
 
-// Returns false, and changes nothing, if the value has the wrong kind.
-bool ReadField(const Json& json, const Field& field, void* object) {
-    switch (field.kind) {
-    case FieldKind::Bool:
-        if (!json.is_boolean()) {
-            return false;
-        }
-        field.set(object, json.get<bool>());
-        return true;
-    case FieldKind::Float:
-        if (!json.is_number()) {
-            return false;
-        }
-        field.set(object, json.get<float>());
-        return true;
-    case FieldKind::Vector:
-    case FieldKind::Color: {
-        const auto isNumber = [](const Json& item) { return item.is_number(); };
-        if (!json.is_array() || json.size() != 3 ||
-            !std::all_of(json.begin(), json.end(), isNumber)) {
-            return false;
-        }
-        field.set(object, Vec3{json[0].get<float>(), json[1].get<float>(), json[2].get<float>()});
-        return true;
-    }
-    case FieldKind::Choice: {
-        const auto choice = json.is_string() ? std::find(field.choices.begin(), field.choices.end(),
-                                                         json.get<std::string>())
-                                             : field.choices.end();
-        if (choice == field.choices.end()) {
-            return false;
-        }
-        field.set(object, static_cast<int>(choice - field.choices.begin()));
-        return true;
-    }
-    case FieldKind::Mesh:
-    case FieldKind::Material:
-    case FieldKind::Texture:
-        if (!json.is_string()) {
-            return false;
-        }
-        field.set(object, Asset(json.get<std::string>()));
-        return true;
-    }
-    return false;
-}
-
 } // namespace
 
 std::string ToShortText(const Json& json) {
@@ -110,13 +64,61 @@ std::optional<Json> ParseJson(std::string_view text, std::string& error) {
     }
 }
 
-Json FieldToJson(const Field& field, const void* object) {
-    const FieldValue value = field.get(object);
+std::optional<FieldValue> ValueFromJson(const Json& json, const Field& field) {
+    switch (field.kind) {
+    case FieldKind::Bool:
+        return json.is_boolean() ? std::optional<FieldValue>(json.get<bool>()) : std::nullopt;
+    case FieldKind::Float:
+        return json.is_number() ? std::optional<FieldValue>(json.get<float>()) : std::nullopt;
+    case FieldKind::Integer: {
+        if (!json.is_number_integer()) {
+            return std::nullopt;
+        }
+        const auto number = json.get<std::int64_t>();
+        return number >= std::numeric_limits<int>::min() && number <= std::numeric_limits<int>::max()
+                   ? std::optional<FieldValue>(static_cast<int>(number))
+                   : std::nullopt;
+    }
+    case FieldKind::Text:
+        return json.is_string() ? std::optional<FieldValue>(json.get<std::string>())
+                                : std::nullopt;
+    case FieldKind::Vector:
+    case FieldKind::Color: {
+        const auto isNumber = [](const Json& item) { return item.is_number(); };
+        if (!json.is_array() || json.size() != 3 ||
+            !std::all_of(json.begin(), json.end(), isNumber)) {
+            return std::nullopt;
+        }
+        return Vec3{json[0].get<float>(), json[1].get<float>(), json[2].get<float>()};
+    }
+    case FieldKind::Choice: {
+        const auto choice = json.is_string() ? std::find(field.choices.begin(), field.choices.end(),
+                                                         json.get<std::string>())
+                                             : field.choices.end();
+        if (choice == field.choices.end()) {
+            return std::nullopt;
+        }
+        return static_cast<int>(choice - field.choices.begin());
+    }
+    case FieldKind::Mesh:
+    case FieldKind::Material:
+    case FieldKind::Texture:
+        return json.is_string() ? std::optional<FieldValue>(Asset(json.get<std::string>()))
+                                : std::nullopt;
+    }
+    return std::nullopt;
+}
+
+Json ValueToJson(const FieldValue& value, const Field& field) {
     switch (field.kind) {
     case FieldKind::Bool:
         return std::get<bool>(value);
     case FieldKind::Float:
         return std::get<float>(value);
+    case FieldKind::Integer:
+        return std::get<int>(value);
+    case FieldKind::Text:
+        return std::get<std::string>(value);
     case FieldKind::Vector:
     case FieldKind::Color: {
         const Vec3 v = std::get<Vec3>(value);
@@ -131,6 +133,10 @@ Json FieldToJson(const Field& field, const void* object) {
         return AssetName(std::get<AssetId>(value));
     }
     return nullptr;
+}
+
+Json FieldToJson(const Field& field, const void* object) {
+    return ValueToJson(field.get(object), field);
 }
 
 Json FieldsToJson(const std::vector<Field>& fields, const void* object) {
@@ -153,7 +159,9 @@ void ReadFields(const Json& json, const std::string& owner, const std::vector<Fi
         });
         if (field == fields.end()) {
             warnings.push_back(owner + " has no field \"" + key + "\"");
-        } else if (!ReadField(value, *field, object)) {
+        } else if (const auto read = ValueFromJson(value, *field)) {
+            field->set(object, *read);
+        } else {
             warnings.push_back(owner + "." + key + " has a value of the wrong kind");
         }
     }

@@ -1,0 +1,6 @@
+build/
+.DS_Store
+.vs/
+.vscode/
+*.blend1
+*.tmp

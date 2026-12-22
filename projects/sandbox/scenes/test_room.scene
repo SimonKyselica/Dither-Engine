@@ -19,6 +19,38 @@
       }
     },
     {
+      "name": "Left door",
+      "prefab": "models/door.glb",
+      "components": {
+        "Transform": {
+          "position": [-1.5, 0.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "scripts": {
+        "Door": {
+          "openAngle": 95.0
+        }
+      }
+    },
+    {
+      "name": "Right door",
+      "prefab": "models/door.glb",
+      "components": {
+        "Transform": {
+          "position": [1.5, 0.0, -6.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "scripts": {
+        "Door": {
+          "openAngle": -95.0
+        }
+      }
+    },
+    {
       "name": "Lamp",
       "prefab": "prefabs/lamp.prefab",
       "components": {
@@ -141,6 +173,9 @@
               "intensity": 2.4,
               "range": 7.0
             }
+          },
+          "scripts": {
+            "Flicker": {}
           }
         }
       ]
@@ -211,6 +246,9 @@
           "scale": [1.0, 1.0, 1.0]
         }
       },
+      "scripts": {
+        "Spin": {}
+      },
       "children": [
         {
           "name": "Satellite",
@@ -229,16 +267,19 @@
       ]
     },
     {
-      "name": "Camera",
+      "name": "Player",
       "components": {
         "Transform": {
-          "position": [2.4, 1.8, 5.3],
-          "rotation": [-6.0, 20.0, 0.0],
+          "position": [2.2, 1.65, 4.8],
+          "rotation": [0.0, 16.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
         "Camera": {
           "fieldOfView": 60.0
         }
+      },
+      "scripts": {
+        "Player": {}
       }
     }
   ]

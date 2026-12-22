@@ -9,10 +9,12 @@
 #include "assets.h"
 #include "console_panel.h"
 #include "hierarchy_panel.h"
+#include "input_panel.h"
 #include "inspector_panel.h"
 #include "look_panel.h"
 #include "menu_bar.h"
 #include "project_panel.h"
+#include "projects.h"
 #include "scene_panel.h"
 
 namespace {
@@ -22,7 +24,7 @@ namespace {
 void DrawDockSpace(Editor& editor) {
     // Change this name when the default layout changes. Otherwise ImGui keeps
     // using the layout it saved earlier, and new panels float around loose.
-    const ImGuiID dockSpace = ImGui::GetID("MainDockSpace4");
+    const ImGuiID dockSpace = ImGui::GetID("MainDockSpace5");
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     if (editor.resetLayout || !ImGui::DockBuilderGetNode(dockSpace)) {
         editor.resetLayout = false;
@@ -41,6 +43,7 @@ void DrawDockSpace(Editor& editor) {
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Environment", rightBottom);
+        ImGui::DockBuilderDockWindow("Input", rightBottom);
         ImGui::DockBuilderDockWindow("PS1 look", rightBottom);
         ImGui::DockBuilderDockWindow("Project", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
@@ -75,22 +78,26 @@ void RecordEdits(Editor& editor) {
 } // namespace
 
 void UpdateGame(Editor& editor, float dt) {
+    // After a pause, such as opening a menu, do not jump far ahead.
+    dt = std::min(dt, 0.1f);
+    editor.gameInput.Update(editor.input, editor.readControl, editor.playing, editor.gamePanel, dt);
     if (editor.playing) {
-        // After a pause, such as opening a menu, do not jump far ahead.
-        editor.module.GetGame()->OnUpdate(editor.world, std::min(dt, 0.1f));
+        editor.scripts->Update(dt);
     }
 }
 
 void DrawEditor(Editor& editor) {
     ImGuizmo::BeginFrame();
     ScanProject(editor);
+    UpdateProject(editor);
     UpdateAssets(editor);
     DrawMenuBar(editor);
     DrawDockSpace(editor);
     DrawHierarchyPanel(editor);
     DrawInspectorPanel(editor);
     DrawEnvironmentPanel(editor);
-    DrawLookPanel(editor.look);
+    DrawInputPanel(editor);
+    DrawLookPanel(editor.project.look);
     DrawProjectPanel(editor);
     DrawConsolePanel(editor);
     DrawScenePanel(editor); // first, so that its tab is on the left
