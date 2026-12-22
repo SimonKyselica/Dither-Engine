@@ -17,7 +17,15 @@ The first command downloads about 60 MB of libraries. You only need it again whe
 
 ## Build and run on Windows
 
-You need Git, CMake 3.28 or newer, and Visual Studio (or its Build Tools) with **Desktop development with C++**.
+You need Git, CMake 3.28 or newer, and **Visual Studio 2022 or newer** with **Desktop development with C++**. If you don't need the Visual Studio editor, its Build Tools are enough:
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+An older Visual Studio can stay installed, because CMake picks the newest one. If you already ran CMake with the older one, delete the `build\windows` folder first.
+
+Then build and start the editor:
 
 ```powershell
 cmake --preset windows

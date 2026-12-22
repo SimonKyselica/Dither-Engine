@@ -15,7 +15,12 @@ concurrency:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Visual Studio we support (2022) and the newest.
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +30,8 @@ jobs:
       - run: cmake --build --preset windows-release --parallel
       # GitHub's computers have no graphics card, so skip the tests that draw.
       - run: ctest --preset windows-release --label-exclude gpu
-      - uses: actions/upload-artifact@v7
+      - if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v7
         with:
           name: editor-windows
           path: build/windows/bin/Release

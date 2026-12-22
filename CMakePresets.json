@@ -11,6 +11,7 @@
     {
       "name": "windows",
       "displayName": "Windows (newest installed Visual Studio)",
+      "architecture": "x64",
       "binaryDir": "${sourceDir}/build/windows",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     }
