@@ -36,3 +36,17 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include([[${PROJECT_SOURCE_DIR}/cmake/EngineTargets.cmake]])
 ")
+
+# The same for exported games. They build the engine again, from its code, and use the
+# libraries that were already downloaded for the editor.
+set(GAME_STANDALONE_FOLDER "${CMAKE_BINARY_DIR}/standalone")
+set(library_folders "set(LIBRARIES_FOLDER [[${FETCHCONTENT_BASE_DIR}]])\n")
+foreach(library raylib entt json tinyobjloader jolt)
+    string(TOUPPER "${library}" name)
+    string(APPEND library_folders
+        "set(FETCHCONTENT_SOURCE_DIR_${name} [[${${library}_SOURCE_DIR}]])\n")
+endforeach()
+file(WRITE "${GAME_STANDALONE_FOLDER}/DitherEngineConfig.cmake"
+"# Written by cmake/GamePackage.cmake.
+${library_folders}include([[${PROJECT_SOURCE_DIR}/cmake/Standalone.cmake]])
+")

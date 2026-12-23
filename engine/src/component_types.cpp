@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "engine/project.h"
 #include "engine/render_settings.h"
 
 #include "json_text.h"
@@ -212,6 +213,18 @@ const std::vector<Field>& LookFields() {
                  {.minimum = 2, .maximum = 256}),
         Describe("lighting", FieldKind::Bool, &RenderSettings::lighting),
         Describe("fog", FieldKind::Bool, &RenderSettings::fog),
+    };
+    return fields;
+}
+
+const std::vector<Field>& WindowFields() {
+    static const std::vector<Field> fields = {
+        Describe("fullscreen", FieldKind::Bool, &WindowSettings::fullscreen),
+        Describe("width", FieldKind::Integer, &WindowSettings::width,
+                 {.minimum = 320, .maximum = 16384}),
+        Describe("height", FieldKind::Integer, &WindowSettings::height,
+                 {.minimum = 240, .maximum = 16384}),
+        Describe("icon", FieldKind::Texture, &WindowSettings::icon),
     };
     return fields;
 }

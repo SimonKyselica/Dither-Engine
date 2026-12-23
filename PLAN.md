@@ -2,7 +2,7 @@
 
 Written 22 December 2026.
 
-**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3, 4, 5 and 6 are built and work on the Mac. On Windows, automatic tests check the scripts and the physics, but the editor itself still has to be tried there.
+**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3 to 7 are built and work on the Mac. On Windows, automatic tests check the scripts, the physics and the export, but the editor and an exported game still have to be tried there by a person.
 
 ## Goal
 

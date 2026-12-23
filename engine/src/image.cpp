@@ -6,7 +6,29 @@
 #include <memory>
 #include <utility>
 
+// The code of a small library that raylib brings along. STATIC keeps it inside this
+// file. raylib has a copy of its own, which cannot read .jpg and .tga, and an exported
+// game contains both.
+#if defined(_MSC_VER)
+#pragma warning(push, 0)
+#pragma warning(disable : 4505) // functions that nobody uses
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_NO_STDIO // we read the files ourselves
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_TGA
+#define STBI_ONLY_BMP
 #include "external/stb_image.h"
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace engine {
 namespace {

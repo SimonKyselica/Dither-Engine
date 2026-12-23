@@ -4,8 +4,8 @@
 #include <cctype>
 #include <cmath>
 #include <map>
-#include <system_error>
 
+#include "engine/files.h"
 #include "engine/path_text.h"
 #include "import/import.h"
 
@@ -22,11 +22,6 @@ std::string LowerExtension(const fs::path& file) {
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension;
-}
-
-bool IsFile(const fs::path& path) {
-    std::error_code ignored;
-    return fs::is_regular_file(path, ignored);
 }
 
 // The path inside the project with forward slashes, or an empty text if the
@@ -69,7 +64,7 @@ ImportedFile ReadFile(const fs::path& project, const std::string& name) {
     file.project = project;
     file.assetName = name;
     file.file = project / PathFromText(name);
-    if (!IsFile(file.file)) {
+    if (!FileExists(file.file)) {
         file.model.error = "The file does not exist.";
         return file;
     }
@@ -104,7 +99,7 @@ AssetId ImportedFile::FindTexture(std::string path) {
     mentioned.push_back(direct);
     for (const fs::path& place :
          {direct, folder / wanted.filename(), project / "textures" / wanted.filename()}) {
-        if (const std::string name = NameInProject(project, place); !name.empty() && IsFile(place)) {
+        if (const std::string name = NameInProject(project, place); !name.empty() && FileExists(place)) {
             mentioned.push_back(place);
             return Asset(name);
         }
@@ -212,7 +207,7 @@ std::vector<fs::path> FilesNeededBy(const fs::path& model) {
     std::vector<fs::path> needed;
     for (const auto* list : {&file.model.companions, &file.mentioned}) {
         for (const fs::path& path : *list) {
-            if (IsFile(path) && std::find(needed.begin(), needed.end(), path) == needed.end()) {
+            if (FileExists(path) && std::find(needed.begin(), needed.end(), path) == needed.end()) {
                 needed.push_back(path);
             }
         }

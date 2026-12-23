@@ -7,6 +7,7 @@ add_library(editor_ui STATIC
     src/drag_and_drop.cpp
     src/editor.cpp
     src/editor_ui.cpp
+    src/export_game.cpp
     src/fields.cpp
     src/file_view.cpp
     src/fly_camera.cpp
@@ -15,6 +16,7 @@ add_library(editor_ui STATIC
     src/game_input.cpp
     src/hierarchy_panel.cpp
     src/history.cpp
+    src/icon_files.cpp
     src/input_panel.cpp
     src/inspector_panel.cpp
     src/look_panel.cpp
@@ -41,21 +43,26 @@ if(NOT CMAKE_GENERATOR MATCHES "Visual Studio")
     set(compiler "${CMAKE_CXX_COMPILER}")
 endif()
 get_property(several_configs GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+set(needs_type true)
+if(several_configs)
+    set(needs_type false)
+endif()
 string(TOLOWER "${CMAKE_SYSTEM_NAME}" system_name)
 string(REPLACE "darwin" "mac" system_name "${system_name}")
 target_compile_definitions(editor_ui PRIVATE
     BUILD_SYSTEM_NAME="${system_name}"
     BUILD_CONFIG="$<CONFIG>"
     BUILD_LIBRARY_ENDING="${CMAKE_SHARED_LIBRARY_SUFFIX}"
+    BUILD_PROGRAM_ENDING="${CMAKE_EXECUTABLE_SUFFIX}"
     BUILD_CMAKE="${CMAKE_COMMAND}"
     BUILD_GENERATOR="${CMAKE_GENERATOR}"
-    # Some build tools keep Debug and Release apart by themselves, others must be told.
-    BUILD_TYPE="$<$<NOT:$<BOOL:${several_configs}>>:$<CONFIG>>"
+    BUILD_NEEDS_TYPE=${needs_type}
     BUILD_GENERATOR_PLATFORM="${CMAKE_GENERATOR_PLATFORM}"
     BUILD_GENERATOR_INSTANCE="${CMAKE_GENERATOR_INSTANCE}"
     BUILD_MAKE_PROGRAM="${make_program}"
     BUILD_COMPILER="${compiler}"
     BUILD_ENGINE_PACKAGE="${GAME_PACKAGE_FOLDER}"
+    BUILD_STANDALONE_PACKAGE="${GAME_STANDALONE_FOLDER}"
     BUILD_ENGINE_LIBRARY="$<TARGET_FILE:engine>"
     TEMPLATE_FOLDER="${PROJECT_SOURCE_DIR}/templates/new_project")
 

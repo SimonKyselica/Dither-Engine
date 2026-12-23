@@ -48,6 +48,11 @@ public:
 REGISTER_SCRIPT(NAME, speed);
 )";
 
+// Not in the project file, because the folder is another one on every computer.
+fs::path ExportFolderFile(const Editor& editor) {
+    return editor.projectFolder / "build" / "export-folder.txt";
+}
+
 fs::path RecoveryFile(const Editor& editor) {
     return editor.projectFolder / "build" / "recovery.txt";
 }
@@ -115,15 +120,40 @@ void UpdateSettings(Editor& editor) {
     }
 }
 
+void ShowMessages(Editor& editor, const std::vector<BuildMessage>& messages) {
+    for (const BuildMessage& message : messages) {
+        editor.console.AddFromBuild(message.level, message.text, message.file);
+        std::fprintf(stderr, "%s\n", message.text.c_str());
+    }
+}
+
+void UpdateExport(Editor& editor) {
+    const auto result = editor.exporting.Update();
+    if (!result) {
+        return;
+    }
+    ShowMessages(editor, result->messages);
+    if (!result->succeeded) {
+        editor.message = "The export failed. The Console says why.";
+        editor.panelToFront = "Console";
+        return;
+    }
+    const std::string name = PathText(result->game.filename());
+    char seconds[32];
+    std::snprintf(seconds, sizeof(seconds), "%.0f", static_cast<double>(result->seconds));
+    editor.message = "Exported " + name + " in " + seconds + " seconds";
+    Log("The game is ready: " + PathText(result->game));
+    if (editor.openFiles) {
+        OpenInOwnProgram(result->game.parent_path());
+    }
+}
+
 void UpdateBuild(Editor& editor) {
     const auto result = editor.build.Update();
     if (!result) {
         return;
     }
-    for (const BuildMessage& message : result->messages) {
-        editor.console.AddFromBuild(message.level, message.text, message.file);
-        std::fprintf(stderr, "%s\n", message.text.c_str());
-    }
+    ShowMessages(editor, result->messages);
     const bool play = std::exchange(editor.playAfterBuild, false);
     editor.codeOutdated = !result->succeeded;
     if (!result->succeeded) {
@@ -143,6 +173,8 @@ void UpdateBuild(Editor& editor) {
     }
 }
 
+} // namespace
+
 fs::path FirstScene(const Editor& editor) {
     if (!editor.project.startScene.empty()) {
         const fs::path file = editor.projectFolder / PathFromText(editor.project.startScene);
@@ -150,13 +182,10 @@ fs::path FirstScene(const Editor& editor) {
         if (fs::exists(file, ignored)) {
             return file;
         }
-        LogWarning("The start scene " + editor.project.startScene + " does not exist.");
     }
     const auto& scenes = editor.library.Files(FileKind::Scene);
     return scenes.empty() ? fs::path() : editor.library.PathOf(scenes.front());
 }
-
-} // namespace
 
 bool IsProject(const fs::path& folder) {
     std::error_code ignored;
@@ -166,6 +195,7 @@ bool IsProject(const fs::path& folder) {
 void OpenProject(Editor& editor, const fs::path& folder) {
     StopPlaying(editor);
     editor.build.Stop();
+    editor.exporting.Stop();
     editor.playAfterBuild = false;
     editor.module.Unload();
     editor.selectedFile = AssetId::None;
@@ -187,7 +217,12 @@ void OpenProject(Editor& editor, const fs::path& folder) {
     RememberProject(editor);
 
     NewScene(editor); // something to show if the scene file has a problem
-    if (const fs::path scene = FirstScene(editor); !scene.empty()) {
+    const fs::path scene = FirstScene(editor);
+    const std::string& wanted = editor.project.startScene;
+    if (!wanted.empty() && editor.library.NameOf(scene) != Asset(wanted)) {
+        LogWarning("The start scene " + wanted + " does not exist.");
+    }
+    if (!scene.empty()) {
         OpenScene(editor, scene);
     }
     editor.codeOutdated = IsCodeOutdated(editor.projectFolder);
@@ -254,6 +289,7 @@ std::vector<fs::path> RecentProjects(const Editor& editor) {
 void UpdateProject(Editor& editor) {
     UpdateSettings(editor);
     UpdateBuild(editor);
+    UpdateExport(editor);
 }
 
 // --- Code -------------------------------------------------------------------
@@ -272,6 +308,29 @@ void StartBuild(Editor& editor, bool play) {
     }
     editor.playAfterBuild = play;
     editor.message.clear();
+}
+
+void StartExport(Editor& editor, const fs::path& folder) {
+    ExportOrder order{editor.projectFolder, editor.project, folder};
+    order.settings.startScene = AssetName(editor.library.NameOf(FirstScene(editor)));
+    editor.console.ClearBuild();
+    std::string error;
+    if (!editor.exporting.Start(std::move(order), error)) {
+        ShowError(editor, error);
+        return;
+    }
+    editor.message.clear();
+    if (!WriteWholeFile(ExportFolderFile(editor), PathText(folder), error)) {
+        LogWarning(error);
+    }
+}
+
+fs::path FolderForExport(const Editor& editor) {
+    const fs::path last = PathFromText(ReadWholeFile(ExportFolderFile(editor)).value_or(""));
+    std::error_code ignored;
+    return !last.empty() && fs::is_directory(last, ignored)
+               ? last
+               : editor.projectFolder / "build" / "exported";
 }
 
 std::string ScriptNameFrom(const std::string& text) {

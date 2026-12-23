@@ -20,19 +20,20 @@ namespace {
 // --- Files ------------------------------------------------------------------
 //
 // The editor remembers how it was built itself (see editor/CMakeLists.txt). Games
-// are built with the same tools and in the same way.
+// are built with the same tools. Exported ones are always Release builds, however the
+// editor was built.
+constexpr const char* kExportConfig = "Release";
 
-// Each system has a folder of its own, so one project folder can be shared.
-fs::path BuildFolder(const fs::path& project) {
-    return project / "build" / BUILD_SYSTEM_NAME;
+const char* ConfigOf(BuildKind kind) {
+    return kind == BuildKind::Exported ? kExportConfig : BUILD_CONFIG;
 }
 
 // These two are empty or short files that only the editor reads.
-fs::path ConfiguredFile(const fs::path& project) {
-    return BuildFolder(project) / "configured.txt"; // what CMake knows about the project
+fs::path ConfiguredFile(const fs::path& folder) {
+    return folder / "configured.txt"; // what CMake knows about the project
 }
-fs::path BuiltFile(const fs::path& project) {
-    return BuildFolder(project) / ("built-" BUILD_CONFIG ".txt"); // its time is what matters
+fs::path BuiltFile(const fs::path& folder) {
+    return folder / ("built-" BUILD_CONFIG ".txt"); // its time is what matters
 }
 
 std::string CMake() {
@@ -41,16 +42,25 @@ std::string CMake() {
     return fs::exists(PathFromText(BUILD_CMAKE), ignored) ? BUILD_CMAKE : "cmake";
 }
 
-std::vector<std::string> ConfigureCommand(const fs::path& project) {
+std::vector<std::string> ConfigureCommand(const fs::path& code, const fs::path& folder,
+                                          BuildKind kind) {
+    const bool exported = kind == BuildKind::Exported;
     std::vector<std::string> command = {
-        CMake(), "-S", PathText(project), "-B", PathText(BuildFolder(project)),
-        "-G", BUILD_GENERATOR, "-DDitherEngine_DIR=" BUILD_ENGINE_PACKAGE};
+        CMake(), "-S", PathText(code), "-B", PathText(folder), "-G", BUILD_GENERATOR,
+        std::string("-DDitherEngine_DIR=") +
+            (exported ? BUILD_STANDALONE_PACKAGE : BUILD_ENGINE_PACKAGE)};
     const auto add = [&command](const std::string& option, const std::string& value) {
         if (!value.empty()) {
             command.push_back(option + value);
         }
     };
-    add("-DCMAKE_BUILD_TYPE=", BUILD_TYPE);
+    // Some build tools keep Debug and Release apart by themselves. This is for others.
+    add("-DCMAKE_BUILD_TYPE=", BUILD_NEEDS_TYPE ? ConfigOf(kind) : "");
+#if defined(__APPLE__)
+    // The players do not all have the newest macOS. This is the first one for Macs with
+    // Apple chips.
+    add("-DCMAKE_OSX_DEPLOYMENT_TARGET=", exported ? kOldestMacOS : "");
+#endif
     add("-A", BUILD_GENERATOR_PLATFORM);
     add("-DCMAKE_GENERATOR_INSTANCE=", BUILD_GENERATOR_INSTANCE);
     add("-DCMAKE_MAKE_PROGRAM=", BUILD_MAKE_PROGRAM);
@@ -77,6 +87,18 @@ std::string CodeList(const fs::path& project) {
         text += name + "\n";
     }
     return text + engine::ReadWholeFile(project / "CMakeLists.txt").value_or("");
+}
+
+// A project without scripts has no CMakeLists.txt either, but it can be exported. It
+// borrows the file of a new project.
+fs::path CodeFolder(const fs::path& project, const fs::path& folder, std::string& error) {
+    if (HasCode(project)) {
+        return project;
+    }
+    const fs::path code = folder / "no-scripts";
+    const auto text = engine::ReadWholeFile(PathFromText(TEMPLATE_FOLDER) / "CMakeLists.txt");
+    return text && engine::WriteWholeFile(code / "CMakeLists.txt", *text, error) ? code
+                                                                                 : fs::path();
 }
 
 std::string OneText(const std::vector<std::string>& lines) {
@@ -285,8 +307,19 @@ bool HasCode(const fs::path& project) {
     return !project.empty() && fs::exists(project / "CMakeLists.txt", ignored);
 }
 
+fs::path BuildFolder(const fs::path& project, BuildKind kind) {
+    return project / "build" /
+           (kind == BuildKind::Exported ? BUILD_SYSTEM_NAME "-export" : BUILD_SYSTEM_NAME);
+}
+
 fs::path GameLibraryOf(const fs::path& project) {
-    return BuildFolder(project) / "bin" / BUILD_CONFIG / ("game" BUILD_LIBRARY_ENDING);
+    return BuildFolder(project, BuildKind::ForEditor) / "bin" / BUILD_CONFIG /
+           ("game" BUILD_LIBRARY_ENDING);
+}
+
+fs::path ExportedProgramOf(const fs::path& project) {
+    return BuildFolder(project, BuildKind::Exported) / "bin" / kExportConfig /
+           ("game" BUILD_PROGRAM_ENDING);
 }
 
 bool IsCodeOutdated(const fs::path& project) {
@@ -294,11 +327,12 @@ bool IsCodeOutdated(const fs::path& project) {
     if (!HasCode(project)) {
         return false;
     }
-    const auto built = fs::last_write_time(BuiltFile(project), error);
+    const auto built = fs::last_write_time(
+        BuiltFile(BuildFolder(project, BuildKind::ForEditor)), error);
     return error || !fs::exists(GameLibraryOf(project), error) || NewestCode(project) > built;
 }
 
-bool GameBuild::Start(const fs::path& project, std::string& error) {
+bool GameBuild::Start(const fs::path& project, std::string& error, BuildKind kind) {
     Stop();
 #if defined(_WIN32)
     // English messages are easier to search for on the internet. The second one
@@ -307,15 +341,21 @@ bool GameBuild::Start(const fs::path& project, std::string& error) {
     _putenv_s("MSBUILDDISABLENODEREUSE", "1");
 #endif
     project_ = project;
+    kind_ = kind;
+    folder_ = BuildFolder(project, kind);
     output_.clear();
     started_ = std::chrono::steady_clock::now();
     startTime_ = fs::file_time_type::clock::now();
-    std::vector<std::string> command = ConfigureCommand(project);
+    const fs::path code = CodeFolder(project, folder_, error);
+    if (code.empty()) {
+        return false;
+    }
+    std::vector<std::string> command = ConfigureCommand(code, folder_, kind);
 
     std::error_code ignored;
     const std::string settings = OneText(command) + "\n";
-    const std::string before = fs::exists(BuildFolder(project) / "CMakeCache.txt", ignored)
-                                   ? engine::ReadWholeFile(ConfiguredFile(project)).value_or("")
+    const std::string before = fs::exists(folder_ / "CMakeCache.txt", ignored)
+                                   ? engine::ReadWholeFile(ConfiguredFile(folder_)).value_or("")
                                    : "";
     configured_ = settings + CodeList(project);
     if (before == configured_) {
@@ -323,7 +363,7 @@ bool GameBuild::Start(const fs::path& project, std::string& error) {
         running_ = StartCompiling(error);
         return running_;
     }
-    fs::remove(ConfiguredFile(project), ignored);
+    fs::remove(ConfiguredFile(folder_), ignored);
     if (!before.starts_with(settings)) {
         // Forgets settings from another place, engine or compiler.
         command.push_back("--fresh");
@@ -333,8 +373,8 @@ bool GameBuild::Start(const fs::path& project, std::string& error) {
 }
 
 bool GameBuild::StartCompiling(std::string& error) {
-    return process_.Start({CMake(), "--build", PathText(BuildFolder(project_)), "--config",
-                           BUILD_CONFIG, "--target", "game", "--parallel"},
+    return process_.Start({CMake(), "--build", PathText(folder_), "--config", ConfigOf(kind_),
+                           "--target", "game", "--parallel"},
                           error);
 }
 
@@ -356,7 +396,7 @@ std::optional<BuildResult> GameBuild::Update() {
     bool succeeded = process_.ExitCode() == 0;
     std::string error;
     if (succeeded && !configured_.empty()) {
-        engine::WriteWholeFile(ConfiguredFile(project_), configured_, error);
+        engine::WriteWholeFile(ConfiguredFile(folder_), configured_, error);
         configured_.clear();
         if (StartCompiling(error)) {
             return std::nullopt;
@@ -366,12 +406,12 @@ std::optional<BuildResult> GameBuild::Update() {
     }
 
     running_ = false;
-    engine::WriteWholeFile(BuildFolder(project_) / "last-build.txt", OneText(output_), error);
+    engine::WriteWholeFile(folder_ / "last-build.txt", OneText(output_), error);
     if (succeeded) {
         // Files that changed during the build count as newer.
-        engine::WriteWholeFile(BuiltFile(project_), "", error);
+        engine::WriteWholeFile(BuiltFile(folder_), "", error);
         std::error_code ignored;
-        fs::last_write_time(BuiltFile(project_), startTime_, ignored);
+        fs::last_write_time(BuiltFile(folder_), startTime_, ignored);
     }
     return BuildResult{succeeded, Seconds(), ReadBuildOutput(output_, project_, !succeeded)};
 }

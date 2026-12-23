@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -26,8 +27,16 @@
 #include "engine/scene_file.h"
 #include "engine/script_runner.h"
 
-#include "game_build.h"
 #include "background_process.h"
+#include "export_game.h"
+#include "game_build.h"
+#include "icon_files.h"
+
+#if defined(_WIN32)
+    #define WIN32_LEAN_AND_MEAN
+    #define NOMINMAX
+    #include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 using namespace engine;
@@ -63,9 +72,10 @@ struct Game {
                     ("dither-project-" + std::to_string(std::random_device{}()));
     fs::path folder = root / fs::path(u8"Tichý dom");
 
-    explicit Game(const fs::path& source) {
+    explicit Game(const fs::path& source,
+                  const std::vector<const char*>& parts = {"CMakeLists.txt", "scripts"}) {
         fs::create_directories(folder);
-        for (const char* part : {"CMakeLists.txt", "scripts"}) {
+        for (const char* part : parts) {
             fs::copy(source / part, folder / part, fs::copy_options::recursive);
         }
     }
@@ -104,7 +114,8 @@ struct Game {
     }
 };
 
-std::string AllText(const BuildResult& result) {
+template <typename Result> // of a build or an export
+std::string AllText(const Result& result) {
     std::string text;
     for (const BuildMessage& message : result.messages) {
         text += message.text + "\n";
@@ -197,6 +208,51 @@ struct LogCatcher {
     }
     ~LogCatcher() { SetLogHandler(nullptr); }
 };
+
+// Runs a program until it ends. Returns its exit code and everything it wrote.
+std::pair<int, std::string> Run(const std::vector<std::string>& command) {
+    Process process;
+    std::string text;
+    REQUIRE_MESSAGE(process.Start(command, text), text);
+    while (process.IsRunning()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (const std::string& line : process.TakeLines()) {
+        text += line + "\n";
+    }
+    return {process.ExitCode(), text};
+}
+
+ExportResult Export(const ExportOrder& order) {
+    GameExport exporting;
+    std::string error;
+    REQUIRE_MESSAGE(exporting.Start(order, error), error);
+    for (;;) {
+        if (auto result = exporting.Update()) {
+            CHECK_FALSE(exporting.IsRunning());
+            return *result;
+        }
+        // GitHub's computers need some minutes for the physics library.
+        REQUIRE(exporting.Seconds() < 900.0f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+fs::path ProgramIn(const fs::path& game) {
+#if defined(__APPLE__)
+    return game / "Contents" / "MacOS" / "game";
+#else
+    return game / (game.filename() += ".exe");
+#endif
+}
+
+fs::path PackIn(const fs::path& game) {
+#if defined(__APPLE__)
+    return game / "Contents" / "Resources" / "game.data";
+#else
+    return game / "game.data";
+#endif
+}
 
 std::vector<BuildMessage> Read(const std::vector<std::string>& lines, bool failed = true) {
     return ReadBuildOutput(lines, "/games/house", failed);
@@ -446,6 +502,156 @@ TEST_CASE("you walk around a Blender room, open a door and shoot a target") {
     }
     CHECK_MESSAGE(log.text.empty(), log.text); // no script was stopped
     module.Unload();
+}
+
+TEST_CASE("the sandbox becomes a game that needs no editor") {
+    const Game game(SANDBOX, {"CMakeLists.txt", "scripts", "scenes", "models", "materials",
+                              "prefabs", "textures"});
+    game.Write("notes.txt", "secret");
+    std::string error;
+    std::vector<std::string> warnings;
+    ExportOrder order{game.folder, {}, game.root / "games"};
+    REQUIRE(ProjectFromText(*ReadWholeFile(fs::path(SANDBOX) / kProjectFile), order.settings,
+                            error, warnings));
+    order.settings.name = "Tichý dom & Žaba";
+    order.settings.window.icon = Asset("textures/wood.png");
+
+    // Only what a game needs goes into the pack.
+    std::set<std::string> names;
+    for (const PackedFile& file : AssetsOf(game.folder)) {
+        names.insert(file.name);
+    }
+    CHECK(names.contains("scenes/test_room.scene"));
+    CHECK(names.contains("models/hall.glb"));
+    CHECK(names.contains("textures/brick.png"));
+    CHECK_FALSE(names.contains("models/hall.blend"));
+    CHECK_FALSE(names.contains("scripts/Door.cpp"));
+    CHECK_FALSE(names.contains("scripts/notes.txt"));
+
+    ExportResult result = Export(order);
+    const auto log = [&] {
+        return ReadWholeFile(BuildFolder(game.folder, BuildKind::Exported) / "last-build.txt")
+            .value_or("(no log)");
+    };
+    REQUIRE_MESSAGE(result.succeeded, AllText(result), log());
+    CHECK_MESSAGE(result.messages.empty(), AllText(result));
+    CHECK(result.game == ExportedGame(order.folder, order.settings.name));
+
+    // It works although the project is gone, as on the computer of a friend.
+    const fs::path hidden = game.root / "hidden";
+    fs::rename(game.folder, hidden);
+    const std::string program = PathText(ProgramIn(result.game));
+    auto [code, text] = Run({program, "--check"});
+    CHECK_MESSAGE(code == 0, text);
+    CHECK_MESSAGE(text.find("7 scripts, starts with scenes/test_room.scene") != std::string::npos,
+                  text);
+    fs::rename(hidden, game.folder);
+
+    // Nobody learns from it who made it, or on which computer.
+    const std::string contents = *ReadWholeFile(ProgramIn(result.game));
+    CHECK(contents.size() > 1000000);
+    CHECK(contents.find(PathText(game.root.filename())) == std::string::npos);
+    CHECK(contents.find(PathText(fs::path(SANDBOX).parent_path().parent_path())) ==
+          std::string::npos);
+
+#if defined(__APPLE__)
+    CHECK(Run({"/usr/bin/codesign", "--verify", "--strict", PathText(result.game)}).first == 0);
+    CHECK(Run({"/usr/bin/plutil", "-lint", PathText(result.game / "Contents" / "Info.plist")})
+              .first == 0);
+    CHECK(fs::exists(result.game / "Contents" / "Resources" / "icon.icns"));
+    CHECK(fs::exists(result.game / "Contents" / "Resources" / "licenses.txt"));
+#elif defined(_WIN32)
+    CHECK(fs::exists(result.game / "licenses.txt"));
+    const HMODULE library = LoadLibraryExW(ProgramIn(result.game).c_str(), nullptr,
+                                          LOAD_LIBRARY_AS_DATAFILE);
+    REQUIRE(library != nullptr);
+    CHECK(FindResourceW(library, L"GLFW_ICON", RT_GROUP_ICON) != nullptr);
+    FreeLibrary(library);
+#endif
+
+    // The second time is quick, and brings the changes.
+    REQUIRE(WriteWholeFile(game.folder / "scenes" / "second.scene",
+                           *ReadWholeFile(game.folder / "scenes" / "test_room.scene"), error));
+    order.settings.startScene = "scenes/second.scene";
+    order.settings.window.icon = AssetId::None;
+    result = Export(order);
+    REQUIRE_MESSAGE(result.succeeded, AllText(result), log());
+    std::tie(code, text) = Run({program, "--check"});
+    CHECK_MESSAGE(code == 0, text);
+    CHECK_MESSAGE(text.find("starts with scenes/second.scene") != std::string::npos, text);
+
+    // What is missing or damaged is explained.
+    const std::string pack = *ReadWholeFile(PackIn(result.game));
+    REQUIRE(WriteWholeFile(PackIn(result.game), pack.substr(0, 100), error));
+    std::tie(code, text) = Run({program, "--check"});
+    CHECK(code == 1);
+    CHECK_MESSAGE(text.find("game.data is damaged") != std::string::npos, text);
+    fs::remove(PackIn(result.game));
+    std::tie(code, text) = Run({program, "--check"});
+    CHECK(code == 1);
+    CHECK_MESSAGE(text.find("game.data is missing") != std::string::npos, text);
+
+    // Without the pack, this could be anything. So it is not replaced.
+    GameExport exporting;
+    CHECK(IsInTheWay(result.game));
+    CHECK_FALSE(exporting.Start(order, error));
+    CHECK(fs::exists(ProgramIn(result.game)));
+
+    // A mistake in the code is explained as usual, and leaves no half game behind.
+    game.Write("Broken.cpp", "int Twice(int number) { return nmuber * 2; }\n");
+    order.folder = game.root / "other";
+    result = Export(order);
+    CHECK_FALSE(result.succeeded);
+    CHECK_MESSAGE(AllText(result).find("scripts/Broken.cpp, line 1:") != std::string::npos,
+                  AllText(result), log());
+    CHECK_FALSE(fs::exists(order.folder));
+}
+
+TEST_CASE("a picture becomes an icon in all sizes") {
+    ImageData picture(40, 20); // not square
+    for (std::size_t i = 0; i < picture.pixels.size(); i += 4) {
+        picture.pixels[i] = 200;
+        picture.pixels[i + 3] = 255;
+    }
+    const auto byte = [](const std::string& text, std::size_t at) {
+        return static_cast<std::size_t>(static_cast<unsigned char>(text[at]));
+    };
+    const auto check = [](const std::string& png, int size) {
+        std::string error;
+        const auto image = DecodeImage(png, error);
+        REQUIRE_MESSAGE(image.has_value(), error);
+        CHECK(image->width == size);
+        CHECK(image->height == size);
+        CHECK(image->At(size / 2, size / 2)[0] == 200);
+        CHECK(image->At(size / 2, size / 2)[3] == 255);
+        CHECK(image->At(size / 2, 0)[3] == 0); // see-through above and below
+    };
+
+    const std::string mac = MacIcon(picture);
+    CHECK(mac.starts_with("icns"));
+    std::vector<int> sizes = {16, 32, 32, 64, 128, 256, 256, 512, 512, 1024};
+    std::size_t at = 8;
+    for (const int size : sizes) {
+        REQUIRE(at + 8 < mac.size());
+        const std::size_t length = byte(mac, at + 4) << 24 | byte(mac, at + 5) << 16 |
+                                   byte(mac, at + 6) << 8 | byte(mac, at + 7);
+        check(mac.substr(at + 8, length - 8), size);
+        at += length;
+    }
+    CHECK(at == mac.size());
+
+    const std::string windows = WindowsIcon(picture);
+    sizes = {16, 24, 32, 48, 64, 256};
+    CHECK(byte(windows, 4) == sizes.size());
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        const std::size_t entry = 6 + 16 * i;
+        const auto number = [&](std::size_t place) {
+            return byte(windows, place) | byte(windows, place + 1) << 8 |
+                   byte(windows, place + 2) << 16 | byte(windows, place + 3) << 24;
+        };
+        CHECK(byte(windows, entry) == static_cast<std::size_t>(sizes[i] % 256));
+        check(windows.substr(number(entry + 12), number(entry + 8)), sizes[i]);
+    }
 }
 
 TEST_CASE("the template is a complete project") {

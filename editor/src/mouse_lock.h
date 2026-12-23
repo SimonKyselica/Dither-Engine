@@ -1,21 +1,16 @@
 #pragma once
 
-#include "engine/math.h"
+#include "engine/mouse_lock.h"
 
-// Hides the mouse pointer and keeps it in place, so that the mouse can turn a
-// camera without ever reaching the edge of the screen.
+// The same as in an exported game, but the panels of the editor also stop reacting
+// while the mouse is steering a camera.
 class MouseLock {
 public:
     void Lock();
-    void Unlock(); // the pointer comes back where it was
-    bool IsLocked() const { return locked_; }
-
-    // How far the mouse moved since the last frame, in pixels. Call once per
-    // frame while the mouse is locked.
-    engine::Vec2 TakeMovement();
+    void Unlock();
+    bool IsLocked() const { return lock_.IsLocked(); }
+    engine::Vec2 TakeMovement() { return lock_.TakeMovement(); }
 
 private:
-    bool locked_ = false;
-    int ignoredFrames_ = 0;
-    engine::Vec2 oldMouse_;
+    engine::MouseLock lock_;
 };

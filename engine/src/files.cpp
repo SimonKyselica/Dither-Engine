@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "engine/path_text.h"
+#include "open_pack.h"
 
 namespace fs = std::filesystem;
 
@@ -33,7 +34,20 @@ FileKind KindOfFile(std::string_view name) {
     return FileKind::Other;
 }
 
+bool FileExists(const fs::path& file) {
+    std::string name;
+    if (const Pack* pack = PackAround(file, name)) {
+        return pack->Find(name) != nullptr;
+    }
+    std::error_code ignored;
+    return fs::is_regular_file(file, ignored);
+}
+
 std::optional<std::string> ReadWholeFile(const fs::path& file) {
+    std::string name;
+    if (const Pack* pack = PackAround(file, name)) {
+        return pack->Read(name);
+    }
     std::ifstream stream(file, std::ios::binary);
     std::error_code ignored;
     // On a Mac, a folder can be opened like a file.

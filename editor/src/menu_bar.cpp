@@ -19,6 +19,8 @@
 
 namespace fs = std::filesystem;
 
+using engine::AssetId;
+
 namespace {
 
 // ImGui turns Ctrl into Cmd on a Mac.
@@ -106,6 +108,11 @@ void DrawMenus(Editor& editor, Commands& commands) {
             RevertToSavedScene(editor);
         }
         ImGui::Separator();
+        if (ImGui::MenuItem("Export game...", nullptr, false, !editor.exporting.IsRunning())) {
+            editor.dialog = Dialog::Export;
+        }
+        ImGui::SetItemTooltip("Makes a game that runs without the editor");
+        ImGui::Separator();
         if (ImGui::MenuItem("Quit")) {
             AskToSaveBefore(editor, [](Editor& e) { e.quit = true; });
         }
@@ -180,6 +187,12 @@ void DrawPlayButton(Editor& editor, Commands& commands) {
         ImGui::PopStyleColor();
     }
     DrawBuildButton(editor, commands);
+    if (editor.exporting.IsRunning()) {
+        char label[64];
+        std::snprintf(label, sizeof(label), "Exporting... %.0f s###Exporting",
+                      static_cast<double>(editor.exporting.Seconds()));
+        ImGui::MenuItem(label, nullptr, false, false);
+    }
     // Someone built the code outside the editor, for example in Visual Studio.
     if (!editor.build.IsRunning() && editor.module.HasNewBuild()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.9f, 0.5f, 1.0f));
@@ -235,23 +248,6 @@ void DrawUnsavedChanges(Editor& editor) {
     if (ImGui::Button("Cancel")) {
         CloseDialog(editor);
     }
-}
-
-// Returns what is wrong with a file name, or nullptr. Windows is the strictest,
-// and a project should work on both systems.
-const char* ProblemWithName(const std::string& name) {
-    if (name.empty() || name.find_first_not_of(' ') == std::string::npos) {
-        return "Type a name.";
-    }
-    if (name.find_first_of("/\\:*?\"<>|") != std::string::npos ||
-        std::any_of(name.begin(), name.end(),
-                    [](char c) { return static_cast<unsigned char>(c) < 32; })) {
-        return "A name cannot contain / \\ : * ? \" < > |";
-    }
-    if (name.front() == ' ' || name.front() == '.' || name.back() == ' ' || name.back() == '.') {
-        return "A name cannot start or end with a space or a dot.";
-    }
-    return nullptr;
 }
 
 void DrawSaveAs(Editor& editor) {
@@ -442,6 +438,95 @@ void DrawNewScript(Editor& editor) {
     }
 }
 
+// A drop-down list with files of the project. Returns true when another one is chosen.
+bool DrawFileList(const char* label, AssetId& chosen, const std::vector<AssetId>& files,
+                  const char* nothing) {
+    const char* shown = chosen == AssetId::None ? nothing : engine::AssetName(chosen).c_str();
+    bool changed = false;
+    if (ImGui::BeginCombo(label, shown)) {
+        const auto option = [&](AssetId file, const char* name) {
+            if (ImGui::Selectable(name, file == chosen)) {
+                changed = file != chosen;
+                chosen = file;
+            }
+        };
+        if (nothing) {
+            option(AssetId::None, nothing);
+        }
+        for (const AssetId file : files) {
+            option(file, engine::AssetName(file).c_str());
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+void DrawExport(Editor& editor) {
+    engine::Project& project = editor.project;
+    if (ImGui::IsWindowAppearing()) {
+        editor.folderText = engine::PathText(FolderForExport(editor));
+    }
+    const float width = 460.0f;
+    const float labels = 110.0f;
+    const auto row = [labels, width](const char* label) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(labels);
+        ImGui::SetNextItemWidth(width - labels);
+    };
+    row("Name");
+    ImGui::InputText("##game name", &project.name);
+    row("First scene");
+    AssetId scene = editor.library.NameOf(FirstScene(editor));
+    if (DrawFileList("##first scene", scene, editor.library.Files(engine::FileKind::Scene),
+                     nullptr)) {
+        project.startScene = engine::AssetName(scene);
+    }
+    row("Icon");
+    DrawFileList("##icon", project.window.icon, editor.library.Files(engine::FileKind::Picture),
+                 "(the usual one of the system)");
+    row("Window");
+    int size[] = {project.window.width, project.window.height};
+    ImGui::SetNextItemWidth(140.0f);
+    if (ImGui::InputInt2("##window size", size)) {
+        project.window.width = std::clamp(size[0], 320, 16384);
+        project.window.height = std::clamp(size[1], 240, 16384);
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Start in full screen", &project.window.fullscreen);
+    ImGui::SetItemTooltip("Players can change it with Alt+Enter (Option+Enter on a Mac).");
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Put the game in:");
+    DrawFolderInput(editor, "Where should the game go?");
+
+    const fs::path folder = engine::PathFromText(editor.folderText);
+    const fs::path game = ExportedGame(folder, project.name);
+    const char* problem = ProblemWithName(project.name);
+    problem = problem                    ? problem
+              : scene == AssetId::None   ? "This project has no scene yet. Save one first."
+              : !folder.is_absolute()    ? "Type the whole path of the folder."
+              : IsInTheWay(game) ? "Something else with this name is already in this folder."
+                                 : nullptr;
+    std::error_code ignored;
+    const std::string info = problem ? problem
+                             : (fs::exists(game, ignored) ? "Replaces " : "Makes ") +
+                                   engine::PathText(game.filename());
+    ImGui::TextDisabled("%s", info.c_str());
+    if (!fs::exists(ExportedProgramOf(editor.projectFolder), ignored)) {
+        ImGui::TextDisabled("The first time takes a few minutes, and later ones only seconds.");
+    }
+    ImGui::BeginDisabled(problem != nullptr);
+    const bool start = ImGui::Button("Export");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+        CloseDialog(editor);
+    } else if (start) {
+        CloseDialog(editor);
+        AskToSaveBefore(editor, [folder](Editor& e) { StartExport(e, folder); });
+    }
+}
+
 void DrawRecover(Editor& editor) {
     ImGui::TextUnformatted("The editor closed by itself while the game was being played.\n"
                            "The scene had changes that were not saved.");
@@ -516,5 +601,6 @@ void DrawDialogs(Editor& editor) {
     DrawDialog(editor, Dialog::NewProject, "New project", DrawNewProject);
     DrawDialog(editor, Dialog::OpenProject, "Open project", DrawOpenProject);
     DrawDialog(editor, Dialog::NewScript, "New script", DrawNewScript);
+    DrawDialog(editor, Dialog::Export, "Export game", DrawExport);
     DrawDialog(editor, Dialog::Recover, "Unsaved changes were found", DrawRecover);
 }

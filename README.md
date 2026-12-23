@@ -172,18 +172,41 @@ The name, the start scene, the keys and the PS1 look are saved by themselves in 
 
 Every computer builds the code of a project for itself, into the project's `build` folder. Don't put that folder in Git.
 
+## Give your game to others
+
+**File > Export game...** makes a game that runs without the editor. Choose its name, first scene, icon and window. Any picture of the project can be the icon. The first export takes some minutes on a slow computer, because the whole engine becomes a part of the game. Later ones take seconds.
+
+| System | What you get | What to send |
+|---|---|---|
+| Mac | `My game.app` | Right-click it, choose Compress, and send the `.zip` |
+| Windows | A folder with `My game.exe`, `game.data` and `licenses.txt` | The whole folder as a `.zip` |
+
+Each computer makes games for its own kind only: export on Windows for Windows, and on a Mac for Macs. A Mac with an Apple chip makes games for other Macs with Apple chips, from macOS 11 on. Players don't have to install anything.
+
+**The first start on another computer.** The game has no paid certificate, so both systems warn about it:
+
+- On a Mac, open the game once and close the warning. Then click **Open Anyway** in System Settings > Privacy & Security.
+- On Windows, click **More info** and then **Run anyway**.
+
+**While playing**, Esc makes a pause, a click goes on, and Q quits during a pause. Alt+Enter (Option+Enter on a Mac) switches between the full screen and a window.
+
+If something goes wrong for a player, ask for the log: `~/Library/Logs/My game.log` on a Mac, and `%LOCALAPPDATA%\My game\log.txt` on Windows. Everything your scripts write with `Log` is in it too.
+
+All scenes, models, pictures, materials and prefabs of the project go into `game.data`, also the ones that no scene uses. Scripts and `.blend` files stay with you.
+
 ## Folders
 
 | Folder | What is in it |
 |---|---|
 | `engine` | The shared library with the world, scene files, model import, renderer, physics, scripts and input |
 | `editor` | The editor program |
+| `runtime` | What an exported game has instead of the editor: its window and the pause |
 | `projects/sandbox` | A tiny sample game with its scene, scripts, models and pictures |
 | `templates/new_project` | What a new project begins with |
 | `tools` | The Blender add-on |
 | `tests` | Automatic tests |
 | `cmake` | Library versions and shared build settings |
 
-`project_tests` builds small games with the real compiler. `render_tests` draws small scenes and checks the pixels. `editor_tests` uses the editor with a pretend mouse and keyboard. The last two need a graphics card, so GitHub skips them and your own computers run them.
+`project_tests` builds small games with the real compiler, and exports the sandbox. `render_tests` draws small scenes and checks the pixels. `editor_tests` uses the editor with a pretend mouse and keyboard. The last two need a graphics card, so GitHub skips them and your own computers run them.
 
 For fast, optimised builds, use the `mac-release` or `windows-release` preset for building and testing.

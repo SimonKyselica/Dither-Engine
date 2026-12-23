@@ -165,7 +165,15 @@ bool AddScript(const char* name, const char* file, std::vector<Field> fields) {
 #define REGISTER_SCRIPT(Type, ...)                                                 \
     [[maybe_unused]] static const bool ENGINE_JOIN(engineScriptOnLine, __LINE__) = \
         engine::detail::AddScript<Type>(                                           \
-            #Type, __FILE__, {__VA_OPT__(ENGINE_FOR_EACH(ENGINE_SCRIPT_VALUE, Type, __VA_ARGS__))})
+            #Type, ENGINE_SCRIPT_FILE, {__VA_OPT__(ENGINE_FOR_EACH(ENGINE_SCRIPT_VALUE, Type, __VA_ARGS__))})
+
+// The editor opens this file. Players must not find the folders of your computer in the
+// game, so an exported one leaves it out.
+#if defined(ENGINE_STATIC)
+    #define ENGINE_SCRIPT_FILE ""
+#else
+    #define ENGINE_SCRIPT_FILE __FILE__
+#endif
 
 #define ENGINE_SCRIPT_VALUE(Type, name) \
     engine::detail::DescribeScriptValue<Type>(#name, &Type::name),

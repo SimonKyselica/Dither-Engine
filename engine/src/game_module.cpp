@@ -1,7 +1,6 @@
 #include "engine/game_module.h"
 
 #include <algorithm>
-#include <exception>
 #include <system_error>
 
 #include "engine/path_text.h"
@@ -133,24 +132,9 @@ bool GameModule::Load(const fs::path& library, std::string& error) {
     }
 
     scripts_ = *scripts();
-    std::sort(scripts_.begin(), scripts_.end(),
-              [](const auto& a, const auto& b) { return a.name < b.name; });
-    for (std::size_t i = 1; i < scripts_.size(); ++i) {
-        if (scripts_[i].name == scripts_[i - 1].name) {
-            error = "Two scripts are called " + scripts_[i].name + ":\n" + scripts_[i - 1].file +
-                    "\n" + scripts_[i].file;
-            Unload();
-            return false;
-        }
-    }
-    for (ScriptType& type : scripts_) {
-        try {
-            DescribeSavedFields(type);
-        } catch (const std::exception& problem) {
-            error = "The script " + type.name + " cannot be created: " + problem.what();
-            Unload();
-            return false;
-        }
+    if (!PrepareScripts(scripts_, error)) {
+        Unload();
+        return false;
     }
     error.clear();
     return true;

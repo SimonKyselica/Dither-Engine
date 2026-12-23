@@ -13,6 +13,8 @@ namespace engine {
 enum class FileKind { Other, Picture, Material, Model, Prefab, Scene };
 ENGINE_API FileKind KindOfFile(std::string_view name);
 
+ENGINE_API bool FileExists(const std::filesystem::path& file);
+
 // Returns everything in a file, or nothing if it cannot be opened.
 ENGINE_API std::optional<std::string> ReadWholeFile(const std::filesystem::path& file);
 

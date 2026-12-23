@@ -29,6 +29,10 @@ struct ScriptType {
 // Fills in savedFields. This makes one script to see which values the code has.
 ENGINE_API void DescribeSavedFields(ScriptType& type);
 
+// Makes a list of scripts ready for ScriptRunner: sorts it by name and fills in all
+// savedFields. Returns false and explains why if something is wrong with a script.
+ENGINE_API bool PrepareScripts(std::vector<ScriptType>& scripts, std::string& error);
+
 // Gives a new script its saved values. Returns what was wrong with them.
 ENGINE_API std::vector<std::string> ApplySavedValues(const ScriptType& type,
                                                      const ScriptSlot& slot, Script& script);

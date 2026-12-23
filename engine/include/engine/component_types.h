@@ -77,8 +77,9 @@ ENGINE_API const std::vector<Field>& EnvironmentFields();
 ENGINE_API const std::vector<Field>& MaterialFields();
 ENGINE_API const std::vector<Field>& ModelSettingsFields();
 
-// The fields of RenderSettings, which are part of the project file.
+// The fields of RenderSettings and WindowSettings, which are part of the project file.
 ENGINE_API const std::vector<Field>& LookFields();
+ENGINE_API const std::vector<Field>& WindowFields();
 
 // The text of such a file.
 ENGINE_API std::string FieldsToText(const std::vector<Field>& fields, const void* object);

@@ -1,4 +1,9 @@
-add_library(engine SHARED
+# A part of the program in an exported game, and a library of its own otherwise.
+set(kind SHARED)
+if(ENGINE_STANDALONE)
+    set(kind STATIC)
+endif()
+add_library(engine ${kind}
     src/asset_id.cpp
     src/asset_library.cpp
     src/basic_shapes.cpp
@@ -16,6 +21,8 @@ add_library(engine SHARED
     src/log.cpp
     src/matrix.cpp
     src/mesh.cpp
+    src/mouse_lock.cpp
+    src/pack.cpp
     src/physics/physics.cpp
     src/physics/shapes.cpp
     src/prefab.cpp
@@ -33,5 +40,8 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 target_include_directories(engine SYSTEM PRIVATE
     ${raylib_SOURCE_DIR}/src ${tinyobjloader_SOURCE_DIR})
 target_compile_definitions(engine PRIVATE ENGINE_BUILDING)
+if(ENGINE_STANDALONE)
+    target_compile_definitions(engine PUBLIC ENGINE_STATIC)
+endif()
 target_link_libraries(engine PUBLIC EnTT::EnTT PRIVATE raylib Jolt nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
 engine_configure_target(engine)

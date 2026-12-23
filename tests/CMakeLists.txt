@@ -19,6 +19,7 @@ add_executable(engine_tests
     image_tests.cpp
     import_tests.cpp
     input_tests.cpp
+    pack_tests.cpp
     physics_tests.cpp
     prefab_tests.cpp
     scene_file_tests.cpp
@@ -51,8 +52,19 @@ engine_configure_target(project_tests)
 add_test(NAME project_tests COMMAND project_tests)
 
 # Needs a graphics card. Leave it out with: ctest --label-exclude gpu
-add_executable(render_tests doctest_implementation.cpp asset_library_tests.cpp render_tests.cpp)
+add_executable(render_tests
+    asset_library_tests.cpp
+    doctest_implementation.cpp
+    render_tests.cpp
+    runtime_tests.cpp
+    ${PROJECT_SOURCE_DIR}/engine/game/game_entry.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/src/game.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/src/screen.cpp)
+target_include_directories(render_tests PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 target_link_libraries(render_tests PRIVATE engine raylib doctest::doctest)
+if(APPLE)
+    target_link_libraries(render_tests PRIVATE objc)
+endif()
 target_compile_definitions(render_tests PRIVATE
     TEST_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 engine_configure_target(render_tests)

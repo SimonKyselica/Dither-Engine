@@ -2,6 +2,12 @@
   "format": 1,
   "name": "Sandbox",
   "startScene": "scenes/test_room.scene",
+  "window": {
+    "fullscreen": true,
+    "width": 960,
+    "height": 720,
+    "icon": "textures/wood.png"
+  },
   "look": {
     "lowResolution": true,
     "width": 320,

@@ -45,6 +45,7 @@ std::string ProjectToText(const Project& project) {
     json["format"] = kProjectFormat;
     json["name"] = project.name;
     json["startScene"] = project.startScene;
+    json["window"] = FieldsToJson(WindowFields(), &project.window);
     json["look"] = FieldsToJson(LookFields(), &project.look);
     Json& input = json["input"] = Json::object();
     for (const InputAction& action : project.input) {
@@ -77,6 +78,8 @@ bool ProjectFromText(std::string_view text, Project& project, std::string& error
             read.name = value.get<std::string>();
         } else if (key == "startScene" && value.is_string()) {
             read.startScene = value.get<std::string>();
+        } else if (key == "window") {
+            ReadFields(value, "window", WindowFields(), &read.window, warnings);
         } else if (key == "look") {
             ReadFields(value, "look", LookFields(), &read.look, warnings);
         } else if (key == "input") {

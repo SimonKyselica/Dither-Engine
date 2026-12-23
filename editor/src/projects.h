@@ -25,6 +25,9 @@ bool IsProject(const std::filesystem::path& folder);
 // The projects that were opened before, the newest first.
 std::vector<std::filesystem::path> RecentProjects(const Editor& editor);
 
+// The scene that a game begins with, or an empty path if there are no scenes.
+std::filesystem::path FirstScene(const Editor& editor);
+
 // Saves changed settings and follows the build. Call once per frame.
 void UpdateProject(Editor& editor);
 
@@ -33,6 +36,14 @@ void UpdateProject(Editor& editor);
 // Stops the game and builds the scripts in the background. Afterwards the new
 // version is loaded, and the game starts if `play` is true.
 void StartBuild(Editor& editor, bool play = false);
+
+// Makes a game that runs without the editor, in the background. It contains the scenes
+// as they are on the disk, so save them first.
+void StartExport(Editor& editor, const std::filesystem::path& folder);
+
+// Where the last export of this project went, or a folder inside the project's build
+// folder, which Git ignores.
+std::filesystem::path FolderForExport(const Editor& editor);
 
 // Turns "red door" into "RedDoor", as classes are called.
 std::string ScriptNameFrom(const std::string& text);

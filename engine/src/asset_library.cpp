@@ -355,7 +355,7 @@ void AssetLibrary::Impl::ReadModel(AssetId file, KnownFile& state) {
         }
     }
     const auto old = models.find(file);
-    if (StampOf(PathOf(file)) == 0) {
+    if (!FileExists(PathOf(file))) {
         if (old != models.end()) {
             ForgetModel(old->second, nullptr);
             models.erase(old);

@@ -18,6 +18,7 @@
 #include "engine/world.h"
 
 #include "console.h"
+#include "export_game.h"
 #include "fly_camera.h"
 #include "folder_dialog.h"
 #include "game_build.h"
@@ -33,6 +34,7 @@ enum class Dialog {
     NewProject,
     OpenProject,
     NewScript,
+    Export,
     Recover
 };
 
@@ -104,6 +106,7 @@ struct Editor {
     bool codeOutdated = false; // Build has something to do
     bool playAfterBuild = false;
     bool openFiles = true; // in other programs; automatic tests switch it off
+    GameExport exporting;
 
     std::vector<ProjectFile> projectFiles;
     double nextProjectScan = 0.0;

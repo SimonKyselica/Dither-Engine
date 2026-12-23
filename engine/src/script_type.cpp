@@ -1,5 +1,7 @@
 #include "engine/script_type.h"
 
+#include <algorithm>
+#include <exception>
 #include <utility>
 
 #include "engine/script.h"
@@ -35,6 +37,28 @@ void DescribeSavedFields(ScriptType& type) {
         };
         type.savedFields.push_back(std::move(saved));
     }
+}
+
+bool PrepareScripts(std::vector<ScriptType>& scripts, std::string& error) {
+    std::sort(scripts.begin(), scripts.end(),
+              [](const auto& a, const auto& b) { return a.name < b.name; });
+    for (std::size_t i = 1; i < scripts.size(); ++i) {
+        if (scripts[i].name == scripts[i - 1].name) {
+            error = "Two scripts are called " + scripts[i].name + ":\n" + scripts[i - 1].file +
+                    "\n" + scripts[i].file;
+            return false;
+        }
+    }
+    for (ScriptType& type : scripts) {
+        try {
+            DescribeSavedFields(type);
+        } catch (const std::exception& problem) {
+            error = "The script " + type.name + " cannot be created: " + problem.what();
+            return false;
+        }
+    }
+    error.clear();
+    return true;
 }
 
 std::vector<std::string> ApplySavedValues(const ScriptType& type, const ScriptSlot& slot,

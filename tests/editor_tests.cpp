@@ -1335,6 +1335,54 @@ TEST_CASE("a new project is made, and its code built and played") {
     CHECK_FALSE(MakeProject(editor, "Tichý dom", folder)); // never over another one
 }
 
+TEST_CASE("a project without any code becomes a game") {
+    User user;
+    Editor& editor = user.editor;
+    const fs::path games = user.project / "my games";
+    user.Menu("File", "Export game...");
+    user.Click("Export");
+    CHECK_FALSE(editor.exporting.IsRunning()); // there is no saved scene yet
+    user.Press(ImGuiKey_Escape);
+    CHECK(editor.dialog == Dialog::None);
+
+    std::string error;
+    REQUIRE_MESSAGE(SaveScene(editor.world, user.project / "scenes" / "a.scene", error), error);
+    user.Frames(kUntilNoticed);
+    user.Menu("File", "Export game...");
+    user.Click("##game name");
+    user.Press(kCtrl | ImGuiKey_A);
+    user.Type("a/b");
+    user.Click("Export");
+    CHECK(editor.dialog == Dialog::Export); // not a name for a file
+    user.Click("##game name");
+    user.Press(kCtrl | ImGuiKey_A);
+    user.Type("Tichý dom");
+    user.Click("Start in full screen");
+    user.Click("##folder");
+    user.Press(kCtrl | ImGuiKey_A);
+    user.Type(engine::PathText(games));
+    user.Click("Export");
+    REQUIRE(editor.exporting.IsRunning());
+    const auto start = std::chrono::steady_clock::now();
+    while (editor.exporting.IsRunning()) {
+        user.Frames(1); // the editor stays usable
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::minutes(10));
+    }
+    user.Frames(4);
+    CHECK_MESSAGE(editor.message.starts_with("Exported Tichý dom"), BuildErrors(editor));
+    CHECK(fs::exists(ExportedGame(games, "Tichý dom")));
+
+    // The choices are saved in the project, and the folder only on this computer.
+    engine::Project saved;
+    std::vector<std::string> warnings;
+    REQUIRE(engine::ProjectFromText(TextOf(user.project / "project.json"), saved, error, warnings));
+    CHECK(saved.name == "Tichý dom");
+    CHECK_FALSE(saved.window.fullscreen);
+    CHECK(TextOf(user.project / "project.json").find("my games") == std::string::npos);
+    CHECK(FolderForExport(editor) == games);
+}
+
 TEST_CASE("changes survive a crash while playing") {
     User user;
     Editor& editor = user.editor;

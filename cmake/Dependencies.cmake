@@ -50,10 +50,18 @@ FetchContent_Declare(imguizmo
     SOURCE_SUBDIR src)
 
 # raylib keeps global state (the window, the current shader and so on), so the
-# whole program must share a single copy. That is why it is a shared library.
-set(BUILD_SHARED_LIBS ON)
+# whole program must share a single copy. That is why it is a shared library. An
+# exported game is only one program (see Standalone.cmake), so there it is a part of it.
+if(NOT ENGINE_STANDALONE)
+    set(BUILD_SHARED_LIBS ON)
+endif()
 FetchContent_MakeAvailable(raylib)
 set(BUILD_SHARED_LIBS OFF)
+if(ENGINE_STANDALONE)
+    # The engine reads models itself, with its own copy of the same small library. One
+    # program cannot contain that twice.
+    target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_GLTF=0)
+endif()
 
 # Jolt becomes a part of the engine library. Everything it can do besides plain
 # physics is switched off: drawing, profiling, its own file format, and running on
@@ -68,10 +76,17 @@ foreach(option
         JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE)
     set(${option} OFF CACHE BOOL "" FORCE)
 endforeach()
+if(ENGINE_STANDALONE)
+    set(USE_STATIC_MSVC_RUNTIME_LIBRARY ON CACHE BOOL "" FORCE)
+endif()
 # Our classes that extend Jolt's need this, because the engine is built with it too.
 set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
 
-FetchContent_MakeAvailable(entt doctest json tinyobjloader jolt imgui rlimgui imguizmo)
+FetchContent_MakeAvailable(entt json tinyobjloader jolt)
+if(ENGINE_STANDALONE)
+    return() # the rest is for the editor and the tests
+endif()
+FetchContent_MakeAvailable(doctest imgui rlimgui imguizmo)
 
 # ImGui and its helpers are built here as one library. Only the editor uses it.
 add_library(imgui STATIC
