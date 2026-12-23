@@ -43,7 +43,8 @@ float SensibleEdge(const std::vector<MeshPart>& parts, float longest, float scal
     float area = 0.0f;
     float around = 0.0f; // the length of all edges together
     for (const MeshPart& part : parts) {
-        const auto& [vertices, indices] = part.data;
+        const std::vector<Vertex>& vertices = part.data.vertices;
+        const std::vector<std::uint32_t>& indices = part.data.indices;
         for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
             const Vec3 a = vertices[indices[i]].position * scale;
             const Vec3 b = vertices[indices[i + 1]].position * scale;
@@ -57,6 +58,44 @@ float SensibleEdge(const std::vector<MeshPart>& parts, float longest, float scal
         longest *= 1.5f;
     }
     return longest;
+}
+
+// Moves everything that happens in a model to a place where it is larger and turned.
+void PlaceSkeleton(Skeleton& skeleton, float scale, float turn) {
+    const Matrix4 turned = ToMatrix({.rotation = {0, turn, 0}});
+    const Matrix4 back = ToMatrix({.rotation = {0, -turn, 0}});
+    const auto change = [&](BonePlace& place, int parent) {
+        place.position = place.position * scale;
+        if (parent < 0) { // all others turn with their parents
+            place.position = turned.Point(place.position);
+            place.rotation = FromDegrees({0, turn, 0}) * place.rotation;
+        }
+    };
+    for (Bone& bone : skeleton.bones) {
+        change(bone.rest, bone.parent);
+    }
+    for (Animation& animation : skeleton.animations) {
+        for (std::size_t i = 0; i < animation.places.size(); ++i) {
+            change(animation.places[i], skeleton.bones[i % skeleton.bones.size()].parent);
+        }
+    }
+    for (Joint& joint : skeleton.joints) {
+        joint.toBone.origin = joint.toBone.origin * scale;
+        joint.toBone = joint.toBone * back;
+    }
+}
+
+// What a new copy of the model does: nothing special, if there is such an animation.
+std::string FirstAnimation(const Skeleton& skeleton) {
+    for (const Animation& animation : skeleton.animations) {
+        std::string lower = animation.name;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower.find("idle") != std::string::npos) {
+            return animation.name;
+        }
+    }
+    return skeleton.animations.front().name;
 }
 
 ImportedFile ReadFile(const fs::path& project, const std::string& name) {
@@ -134,17 +173,25 @@ Model LoadModel(const fs::path& project, const std::string& name, const ModelSet
         return std::move(model);
     }
     const float scale = settings.scale > 0.0f ? settings.scale : 1.0f;
+    const Matrix4 turn = ToMatrix({.rotation = {0, settings.turn, 0}});
     const Matrix4 resize = ToMatrix({.scale = {scale, scale, scale}});
+    std::vector<Matrix4> placements(model.meshes.size(), resize);
     for (ImportedObject& object : file.objects) {
         object.transform.position = object.transform.position * scale;
+        if (object.moves) {
+            placements[static_cast<std::size_t>(object.mesh)] = turn * resize;
+        } else if (object.parent < 0 && settings.turn != 0.0f) {
+            object.transform = ToTransform(turn * ToMatrix(object.transform));
+        }
     }
+    PlaceSkeleton(model.skeleton, scale, settings.turn);
 
     // A single object needs no extra entity around it. Its place in the file
     // becomes part of the shape.
     const bool single = file.objects.size() == 1 && file.objects[0].mesh >= 0;
-    Matrix4 placement = resize;
-    if (single) {
-        placement = ToMatrix(file.objects[0].transform) * resize;
+    if (single && !file.objects[0].moves) {
+        placements[static_cast<std::size_t>(file.objects[0].mesh)] =
+            ToMatrix(file.objects[0].transform) * resize;
     }
 
     // How large each mesh is shown, to cut its triangles to a useful size.
@@ -162,9 +209,12 @@ Model LoadModel(const fs::path& project, const std::string& name, const ModelSet
     }
     for (std::size_t i = 0; i < model.meshes.size(); ++i) {
         Model::Mesh& mesh = model.meshes[i];
+        if (mesh.parts.empty()) {
+            continue;
+        }
         mesh.id = file.NewId(file.meshNames[i]);
         for (MeshPart& part : mesh.parts) {
-            TransformMesh(part.data, placement);
+            TransformMesh(part.data, placements[i]);
         }
         if (settings.longestEdge > 0.0f && shown[i] > 0.0f) {
             const float edge = SensibleEdge(mesh.parts, settings.longestEdge, shown[i]);
@@ -177,17 +227,22 @@ Model LoadModel(const fs::path& project, const std::string& name, const ModelSet
     model.world = std::make_unique<World>();
     World& world = *model.world;
     const Entity top = world.CreateEntity(PathText(file.file.stem()));
-    const auto addMesh = [&](Entity entity, int mesh) {
-        if (mesh >= 0 && !model.meshes[static_cast<std::size_t>(mesh)].parts.empty()) {
-            const Model::Mesh& shape = model.meshes[static_cast<std::size_t>(mesh)];
+    const auto addMesh = [&](Entity entity, const ImportedObject& object) {
+        if (object.mesh >= 0 &&
+            !model.meshes[static_cast<std::size_t>(object.mesh)].parts.empty()) {
+            const Model::Mesh& shape = model.meshes[static_cast<std::size_t>(object.mesh)];
             world.Add(entity, MeshRenderer{.mesh = shape.id});
-            if (settings.solid) {
+            if (settings.solid && !object.moves) {
                 world.Add(entity, ColliderAround(BoundsOf(shape.parts)));
             }
         }
     };
+    if (!model.skeleton.animations.empty()) {
+        // It plays from the start, so that you see at once that it can move.
+        world.Add(top, Animator{.animation = FirstAnimation(model.skeleton)});
+    }
     if (single) {
-        addMesh(top, file.objects[0].mesh);
+        addMesh(top, file.objects[0]);
         return std::move(model);
     }
     std::vector<Entity> entities;
@@ -196,7 +251,7 @@ Model LoadModel(const fs::path& project, const std::string& name, const ModelSet
             object.parent < 0 ? top : entities[static_cast<std::size_t>(object.parent)];
         const Entity entity = world.CreateEntity(object.name, parent);
         world.Get<Transform>(entity) = object.transform;
-        addMesh(entity, object.mesh);
+        addMesh(entity, object);
         entities.push_back(entity);
     }
     return std::move(model);

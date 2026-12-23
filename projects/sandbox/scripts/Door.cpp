@@ -15,6 +15,7 @@ public:
 
     void OnInteract(Entity player) override {
         open = !open;
+        PlaySound("sounds/creak.wav", {.pitch = open ? 1.0f : 1.15f});
     }
 
     void OnUpdate(float dt) override {

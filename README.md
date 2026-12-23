@@ -51,7 +51,7 @@ The editor works much like Unity. On Windows, use Ctrl where this says Cmd.
 | Save | Cmd+S |
 | Play, stop | Cmd+P. Stop puts everything back as it was |
 
-The player sees the scene through the first object with a **Camera**. The **Environment** panel sets the sky, ambient light and fog of a scene, and the **PS1 look** panel switches each effect on and off for the whole project.
+The player sees the scene through the first object with a **Camera**. The **Environment** panel sets the sky, ambient light, fog and music of a scene, and the **PS1 look** panel switches each effect on and off for the whole project.
 
 Scenes are in `projects/sandbox/scenes`. Double-click one in the Project panel to open it. They are plain text, so Git shows exactly what changed.
 
@@ -68,6 +68,39 @@ When you save one of these files again, the editor updates the scene within abou
 3. Now every save in Blender also updates the editor.
 
 One unit in Blender is one unit here. Materials keep their base colour, picture, transparency and glow (Emission), and colours painted on the corners work too. To see a surface from one side only, turn on Backface Culling in Blender's material settings.
+
+## Characters that move
+
+Animations come from Blender too, inside the same `.glb` file. They can move bones (an *Armature*) or whole objects, such as a gate.
+
+1. In Blender, give every animation (*Action*) a clear name, such as *Walk*. In the Action Editor, click **Push Down** after each one, so that Blender keeps and exports it.
+2. Save or export as usual, and drag the model into the Scene. It gets an **Animator** component, where you choose the animation.
+3. Turn on **Animate** above the Scene to watch everything move without playing the game.
+
+If a character walks backwards, select its model file and set **Turn** to 180. Forward here is along the Y axis of Blender, but most characters are made to look at you in the Front view, which is the other way.
+
+A script changes the animation, and the bones move over smoothly within the **Blend time**:
+
+```cpp
+Animator* animator = TryGet<Animator>();
+animator->Play("Walk");        // you can call this in every frame
+animator->Play("Fall", false); // only once; then animator->finished is true
+if (animator->Passed(0.3f)) {  // the moment when a foot touches the floor
+    PlaySound("sounds/step.wav");
+}
+```
+
+**Choppy animation** in the PS1 look panel changes the pose only 15 times per second, as in many old games. The number can be changed, and everything else stays smooth.
+
+## Sounds and music
+
+Drop `.wav`, `.ogg` or `.mp3` files on the editor's window, and double-click one in the Project panel to listen to it.
+
+- **An object that sounds**, such as a humming lamp: drag the file into the Scene, or add a **Sound** component. The purple circles show how far you hear it.
+- **A sound for a moment**, such as a step or a shot: call `PlaySound("sounds/shot.wav", {.volume = 0.7f, .range = 20.0f})` in a script. It comes from the object of the script.
+- **Music**: choose a file in the Environment panel. A script can change it with `world().environment.music = Asset("sounds/chase.ogg")`, and the old piece fades out.
+
+The ears are where the Camera is. You hear which side a sound comes from, and it gets quieter with the distance. Walls do not stop it.
 
 ## Materials
 
@@ -140,11 +173,14 @@ The last line makes the class known to the editor. Every variable in it appears 
 | `physics().Raycast(from, direction, distance)` | The first solid thing on a line, for looking and shooting |
 | `physics().Push(entity, strength)` | Gives a Rigid body a push |
 | `TryGet<CharacterController>()->velocity` | Set X and Z in every frame to walk, and Y to jump |
+| `TryGet<Animator>()->Play("Walk")` | Changes to another animation. `Restart` always starts from its beginning |
+| `PlaySound("sounds/step.wav")` | Plays a sound from where the object is |
+| `audio().PlayEverywhere(Asset("sounds/click.wav"))` | Plays a sound equally loud on both sides, wherever you are |
 | `Log("text")` | Writes to the Console |
 
 While playing, the Inspector shows the values of the running script, and you can change them. Stop brings the old ones back, so note down the ones you like.
 
-`projects/sandbox/scripts` has seven short examples. Press Play in the sandbox and try them:
+`projects/sandbox/scripts` has eight short examples. One of them is an enemy that walks around the hall: close your eyes and hear where it is. Three shots make it fall for a while. Press Play in the sandbox and try them:
 
 | Key | What it does |
 |---|---|
@@ -153,7 +189,7 @@ While playing, the Inspector shows the values of the running script, and you can
 | Space | Jump |
 | Left Ctrl | Crouch, for example to get below the balcony |
 | E | Open and close a door |
-| Left mouse button | Shoot at targets and crates |
+| Left mouse button | Shoot at targets, crates and the enemy |
 | Esc | Gives the mouse back to the editor |
 
 If a script fails with a C++ exception, only that script stops. A worse mistake, such as using a `nullptr`, closes the whole editor. The next time you open the project, it offers to bring back the unsaved changes of the scene.
@@ -192,16 +228,16 @@ Each computer makes games for its own kind only: export on Windows for Windows, 
 
 If something goes wrong for a player, ask for the log: `~/Library/Logs/My game.log` on a Mac, and `%LOCALAPPDATA%\My game\log.txt` on Windows. Everything your scripts write with `Log` is in it too.
 
-All scenes, models, pictures, materials and prefabs of the project go into `game.data`, also the ones that no scene uses. Scripts and `.blend` files stay with you.
+All scenes, models, pictures, sounds, materials and prefabs of the project go into `game.data`, also the ones that no scene uses. Scripts and `.blend` files stay with you.
 
 ## Folders
 
 | Folder | What is in it |
 |---|---|
-| `engine` | The shared library with the world, scene files, model import, renderer, physics, scripts and input |
+| `engine` | The shared library with the world, scene files, model import, renderer, animation, sound, physics, scripts and input |
 | `editor` | The editor program |
 | `runtime` | What an exported game has instead of the editor: its window and the pause |
-| `projects/sandbox` | A tiny sample game with its scene, scripts, models and pictures |
+| `projects/sandbox` | A tiny sample game with its scene, scripts, models, pictures and sounds |
 | `templates/new_project` | What a new project begins with |
 | `tools` | The Blender add-on |
 | `tests` | Automatic tests |

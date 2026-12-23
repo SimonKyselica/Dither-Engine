@@ -4,10 +4,12 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "engine/audio.h"
 #include "engine/input.h"
 #include "engine/log.h"
 #include "engine/physics.h"
@@ -63,6 +65,7 @@ protected:
     World& world() const { return *world_; }
     Input& input() const { return *input_; }
     Physics& physics() const { return *physics_; }
+    Audio& audio() const { return *audio_; }
     Transform& transform() const { return world_->Get<Transform>(entity_); }
 
     // A component of this entity, or nullptr: TryGet<Light>()
@@ -90,11 +93,18 @@ protected:
     // Calls OnDamage in the same way, for shots, bites, traps and so on.
     void Damage(Entity target, float amount) const { runner_->Damage(target, amount, entity_); }
 
+    // Plays a sound file once, from where this entity is:
+    //   PlaySound("sounds/step.wav", {.volume = 0.5f});
+    void PlaySound(std::string_view file, const SoundOptions& options = {}) const {
+        audio_->Play(Asset(file), entity_, options);
+    }
+
 private:
     friend class ScriptRunner;
     World* world_ = nullptr;
     Input* input_ = nullptr;
     Physics* physics_ = nullptr;
+    Audio* audio_ = nullptr;
     ScriptRunner* runner_ = nullptr;
     Entity entity_ = kNoEntity;
 };

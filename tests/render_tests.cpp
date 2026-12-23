@@ -64,6 +64,12 @@ struct Stage {
     }
 };
 
+// The same mesh, but all corners follow one joint.
+MeshData Hanging(MeshData mesh, std::uint16_t joint = 0) {
+    mesh.joints.assign(mesh.vertices.size(), {.joints = {joint}, .shares = {1.0f}});
+    return mesh;
+}
+
 // A flat rectangle facing the camera's starting direction.
 MeshData Wall(float width, float height, float z, int cells = 1) {
     MeshData mesh;
@@ -451,6 +457,73 @@ TEST_CASE("the object that is visible at a point can be picked") {
     stage.settings.fog = true;
     stage.world.environment.fogEnd = 5;
     CHECK(pick({0.9f, 0.5f}).entity == kNoEntity);
+}
+
+TEST_CASE("meshes are drawn, clicked and measured in the pose of their bones") {
+    Stage stage;
+    const Entity wall = stage.Add(Hanging(Wall(1, 1, -3)));
+    CHECK(At(stage.Draw(), 160, 120) == kWhite); // without an Animator, it stays in place
+
+    // Far outside of the picture at first, so the pose must count for that too.
+    stage.world.Get<engine::Transform>(wall).position = {50, 0, 0};
+    const Entity top = stage.world.CreateEntity("Top");
+    stage.world.SetParent(wall, top);
+    CHECK(At(stage.Draw(), 160, 120) == kBlack);
+    CHECK(stage.stats.drawn == 0);
+    auto& joints = stage.world.Add<Animator>(top).state.joints;
+    joints = {ToMatrix({.position = {-50, 0, 0}})};
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
+    CHECK(stage.renderer.Pick(stage.world, stage.camera, stage.settings, {0.5f, 0.5f}, 4.0f / 3.0f).entity == wall);
+    const auto bounds = stage.renderer.BoundsNow(stage.world, wall);
+    REQUIRE(bounds);
+    CHECK(bounds->low.x == doctest::Approx(-50.5f));
+    CHECK(bounds->high.x == doctest::Approx(-49.5f));
+
+    // Turned away, and then back in the pose of the file.
+    joints = {ToMatrix({.position = {-50, 0, 0}, .rotation = {0, 180, 0}})};
+    CHECK(At(stage.Draw(), 160, 120) == kBlack);
+    stage.world.Get<engine::Transform>(wall).position = {};
+    joints.clear();
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
+}
+
+TEST_CASE("two copies of a character have poses of their own") {
+    Stage stage;
+    const Entity left = stage.Add(Hanging(Wall(1, 1, -3)));
+    const Entity right = stage.world.CreateEntity("Right");
+    stage.world.Add<MeshRenderer>(right) = stage.world.Get<MeshRenderer>(left);
+    stage.world.Add<Animator>(left).state.joints = {ToMatrix({.position = {-1, 0, 0}})};
+    stage.world.Add<Animator>(right).state.joints = {ToMatrix({.position = {1, 0, 0}})};
+    const ImageData image = stage.Draw();
+    CHECK(At(image, 91, 120) == kWhite);
+    CHECK(At(image, 160, 120) == kBlack);
+    CHECK(At(image, 229, 120) == kWhite);
+}
+
+TEST_CASE("light falls on the pose and not on the original shape") {
+    Stage stage;
+    stage.settings.lighting = true;
+    stage.world.environment.ambientColor = {0, 0, 0};
+    const Entity sun = stage.world.CreateEntity("Sun");
+    stage.world.Add(sun, Light{.type = Light::Type::Directional, .intensity = 1.0f});
+    const Entity wall = stage.Add(Hanging(Wall(1, 1, 0)));
+    stage.world.Get<engine::Transform>(wall).position = {0, 0, -3};
+    auto& joints = stage.world.Add<Animator>(wall).state.joints;
+    joints = {Matrix4{}};
+    const int straight = std::get<0>(At(stage.Draw(), 160, 120));
+    joints = {ToMatrix({.rotation = {0, 60, 0}})};
+    const int turned = std::get<0>(At(stage.Draw(), 160, 120));
+    CHECK(straight > 200);
+    CHECK(turned < straight - 60);
+    CHECK(turned > 20);
+}
+
+TEST_CASE("a pose with too few joints is not used") {
+    // For a moment, this happens when a model gets more bones while it is in use.
+    Stage stage;
+    const Entity wall = stage.Add(Hanging(Wall(1, 1, -3), 7));
+    stage.world.Add<Animator>(wall).state.joints = {ToMatrix({.position = {50, 0, 0}})};
+    CHECK(At(stage.Draw(), 160, 120) == kWhite);
 }
 
 TEST_CASE("two pictures of the same world stay independent") {

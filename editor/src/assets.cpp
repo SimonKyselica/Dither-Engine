@@ -119,6 +119,8 @@ const char* FolderFor(FileKind kind) {
         return "prefabs";
     case FileKind::Scene:
         return "scenes";
+    case FileKind::Sound:
+        return "sounds";
     case FileKind::Other:
         break;
     }
@@ -147,6 +149,9 @@ void UpdateAssets(Editor& editor) {
     CommitEdits(editor);
     std::vector<AssetId> changed;
     ReloadWithScene(editor, [&] { changed = editor.library.Reload(); });
+    for (const AssetId file : changed) {
+        editor.speakers.Forget(file); // does nothing for other kinds of files
+    }
     if (!editor.playing) {
         editor.history.Refresh(editor.world);
     }
@@ -182,8 +187,9 @@ void ImportFiles(Editor& editor, const std::vector<fs::path>& files) {
                                   ? "Export .blend files from Blender first: File > Export > glTF "
                                     "2.0 (.glb), into the project's models folder."
                                   : PathText(file.filename()) +
-                                        " cannot be used. Models must be .glb, .gltf or .obj, and "
-                                        "pictures .png, .jpg, .tga or .bmp.");
+                                        " cannot be used. Models must be .glb, .gltf or .obj, "
+                                        "pictures .png, .jpg, .tga or .bmp, and sounds .wav, "
+                                        ".ogg or .mp3.");
             continue;
         }
         const fs::path folder = editor.projectFolder / FolderFor(kind);

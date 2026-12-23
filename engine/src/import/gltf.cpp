@@ -13,6 +13,7 @@
 
 #include "engine/files.h"
 #include "engine/path_text.h"
+#include "import/gltf_animation.h"
 #include "import/import.h"
 
 namespace fs = std::filesystem;
@@ -97,17 +98,21 @@ public:
             ReadMesh(data_.meshes[i], i);
         }
         const cgltf_scene* scene = data_.scene ? data_.scene : data_.scenes;
-        if (scene) {
-            for (cgltf_size i = 0; i < scene->nodes_count; ++i) {
-                ReadNode(*scene->nodes[i], -1);
-            }
-            return;
+        std::vector<const cgltf_node*> roots;
+        for (cgltf_size i = 0; scene && i < scene->nodes_count; ++i) {
+            roots.push_back(scene->nodes[i]);
         }
-        for (cgltf_size i = 0; i < data_.nodes_count; ++i) {
+        for (cgltf_size i = 0; !scene && i < data_.nodes_count; ++i) {
             if (!data_.nodes[i].parent) {
-                ReadNode(data_.nodes[i], -1);
+                roots.push_back(&data_.nodes[i]);
             }
         }
+        GltfSkeleton skeleton(file_, data_, roots);
+        for (const cgltf_node* root : roots) {
+            ReadNode(*root, -1, skeleton);
+        }
+        ConnectWithBones(skeleton);
+        skeleton.ReadAnimations();
     }
 
 private:
@@ -228,16 +233,25 @@ private:
         file_.model.meshes.push_back(std::move(mesh));
     }
 
-    static std::vector<float> ReadNumbers(const cgltf_accessor* accessor, cgltf_size perItem) {
-        if (!accessor || cgltf_num_components(accessor->type) != perItem) {
+    // Which bones the corners follow. Empty if there are none.
+    static std::vector<JointShares> ReadJoints(const cgltf_primitive& part, std::size_t count) {
+        const std::vector<float> joints =
+            ReadNumbers(cgltf_find_accessor(&part, cgltf_attribute_type_joints, 0), 4);
+        const std::vector<float> shares =
+            ReadNumbers(cgltf_find_accessor(&part, cgltf_attribute_type_weights, 0), 4);
+        if (joints.size() != count * 4 || shares.size() != count * 4) {
             return {};
         }
-        std::vector<float> numbers(accessor->count * perItem);
-        if (cgltf_accessor_unpack_floats(accessor, numbers.data(), numbers.size()) !=
-            numbers.size()) {
-            return {};
+        std::vector<JointShares> result(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const float sum =
+                shares[i * 4] + shares[i * 4 + 1] + shares[i * 4 + 2] + shares[i * 4 + 3];
+            for (std::size_t n = 0; sum > 0.0f && n < 4; ++n) {
+                result[i].joints[n] = static_cast<std::uint16_t>(joints[i * 4 + n]);
+                result[i].shares[n] = shares[i * 4 + n] / sum;
+            }
         }
-        return numbers;
+        return result;
     }
 
     // The painted colours, three numbers per corner.
@@ -324,31 +338,81 @@ private:
             }
             mesh.indices.push_back(static_cast<std::uint32_t>(index));
         }
+        mesh.joints = ReadJoints(part, count);
         if (normals.size() != positions.size()) {
             MakeFlat(mesh);
         }
         return true;
     }
 
-    void ReadNode(const cgltf_node& node, int parent) {
-        float numbers[16];
-        cgltf_node_transform_local(&node, numbers);
-        const Matrix4 matrix{{Vec3{numbers[0], numbers[1], numbers[2]},
-                              Vec3{numbers[4], numbers[5], numbers[6]},
-                              Vec3{numbers[8], numbers[9], numbers[10]}},
-                             {numbers[12], numbers[13], numbers[14]}};
-        const int index = static_cast<int>(file_.objects.size());
-        file_.objects.push_back({
-            .name = TextOr(node.name, "Object " + std::to_string(index + 1)),
-            .parent = parent,
-            .transform = ToTransform(matrix),
-            .mesh = node.mesh ? static_cast<int>(node.mesh - data_.meshes) : -1,
-        });
+    void ReadNode(const cgltf_node& node, int parent, GltfSkeleton& skeleton) {
+        skeleton.AddBone(node);
+        int index = -1;
+        if (skeleton.Moves(node)) {
+            if (node.mesh) {
+                moving_.push_back({file_.objects.size(), &node});
+                file_.objects.push_back({.name = NameOf(node), .moves = true});
+            }
+        } else if (!skeleton.OnlyHoldsBones(node)) {
+            float numbers[16];
+            if (parent < 0) { // what it is attached to is not an object here
+                cgltf_node_transform_world(&node, numbers);
+            } else {
+                cgltf_node_transform_local(&node, numbers);
+            }
+            index = static_cast<int>(file_.objects.size());
+            file_.objects.push_back({
+                .name = NameOf(node),
+                .parent = parent,
+                .transform = ToTransform(ToMatrix(numbers)),
+                .mesh = node.mesh ? static_cast<int>(node.mesh - data_.meshes) : -1,
+            });
+        }
         for (cgltf_size i = 0; i < node.children_count; ++i) {
-            ReadNode(*node.children[i], index);
+            ReadNode(*node.children[i], index, skeleton);
         }
     }
 
+    std::string NameOf(const cgltf_node& node) const {
+        return TextOr(node.name, "Object " + std::to_string(file_.objects.size() + 1));
+    }
+
+    void ConnectWithBones(GltfSkeleton& skeleton) {
+        for (const auto& [object, node] : moving_) {
+            file_.objects[object].mesh = skeleton.Bind(*node);
+        }
+        // Every moving object may have got its own copy. If no other one needs the
+        // original, that is not worth keeping. All others stand still.
+        std::vector<bool> shown(file_.model.meshes.size());
+        std::vector<bool> bends(file_.model.meshes.size());
+        for (const ImportedObject& object : file_.objects) {
+            if (object.mesh >= 0) {
+                shown[static_cast<std::size_t>(object.mesh)] = true;
+                bends[static_cast<std::size_t>(object.mesh)] = object.moves;
+            }
+        }
+        for (const auto& [object, node] : moving_) {
+            const auto original = static_cast<std::size_t>(node->mesh - data_.meshes);
+            if (!shown[original]) {
+                file_.model.meshes[original].parts.clear();
+            }
+        }
+        for (std::size_t i = 0; i < bends.size(); ++i) {
+            for (MeshPart& part : file_.model.meshes[i].parts) {
+                if (!bends[i]) {
+                    part.data.joints.clear();
+                }
+            }
+        }
+    }
+
+    // An object that follows bones, and the node that it came from.
+    struct MovingObject {
+        std::size_t object;
+        const cgltf_node* node;
+    };
+
+    std::vector<MovingObject> moving_;
     ImportedFile& file_;
     const cgltf_data& data_;
     const cgltf_options& options_;

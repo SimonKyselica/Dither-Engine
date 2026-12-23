@@ -14,6 +14,7 @@
 
 #include "game.h"
 #include "screen.h"
+#include "wav.h"
 
 namespace fs = std::filesystem;
 using namespace engine;
@@ -27,6 +28,14 @@ public:
     void OnUpdate(float) override { ++clockTicks; }
 };
 REGISTER_SCRIPT(Clock);
+
+bool isRadioOn = false;
+
+class Radio : public Script {
+public:
+    void OnUpdate(float) override { isRadioOn = TryGet<engine::Sound>()->playing; }
+};
+REGISTER_SCRIPT(Radio);
 
 // raylib can play back recorded keys, and does not mind if nobody pressed them.
 void SetKey(int key, bool down) {
@@ -44,7 +53,9 @@ struct PackedGame {
         std::string error;
         REQUIRE_MESSAGE(WriteWholeFile(folder / "scene", scene, error), error);
         const fs::path pack = folder / "game.data";
-        REQUIRE_MESSAGE(WritePack(pack, {{"scenes/a.scene", folder / "scene"}}, error), error);
+        REQUIRE_MESSAGE(WriteWholeFile(folder / "sound", Wav({0.5f}, 0.5f), error), error);
+        REQUIRE_MESSAGE(WritePack(pack, {{"scenes/a.scene", folder / "scene"},
+                                         {"sounds/hum.wav", folder / "sound"}}, error), error);
         files.folder = "game";
         REQUIRE_MESSAGE(OpenPack(pack, files.folder, error), error);
         files.project.startScene = "scenes/a.scene";
@@ -83,6 +94,36 @@ TEST_CASE("an exported game runs until somebody pauses it") {
     frames(5);
     CHECK(clockTicks == 5);
     CHECK_FALSE(game.WantsToQuit());
+}
+
+TEST_CASE("an exported game plays its own sounds, but not during a pause") {
+    World world;
+    const Entity radio = world.CreateEntity("Radio");
+    world.Add<engine::Camera>(radio);
+    world.Add(radio, engine::Sound{.file = Asset("sounds/hum.wav"), .loop = false});
+    world.Add<Scripts>(radio).list.push_back({"Radio", {}});
+    const PackedGame packed(SceneToText(world));
+
+    Game game(packed.files);
+    REQUIRE(game.Start() == "");
+    const auto frames = [&game](int count) {
+        for (int i = 0; i < count; ++i) {
+            game.Frame(1.0f / 60.0f);
+        }
+    };
+    frames(20);
+    CHECK(isRadioOn);
+    SetKey(KEY_ESCAPE, true);
+    frames(1);
+    SetKey(KEY_ESCAPE, false);
+    frames(60);
+    SetKey(KEY_ESCAPE, true);
+    frames(1);
+    SetKey(KEY_ESCAPE, false);
+    frames(4);
+    CHECK(isRadioOn); // it lasts for 30 frames, and the pause did not count
+    frames(20);
+    CHECK_FALSE(isRadioOn);
 }
 
 TEST_CASE("an exported game says why it cannot start") {

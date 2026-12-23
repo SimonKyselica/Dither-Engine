@@ -9,9 +9,9 @@
 
 namespace engine {
 
-ScriptRunner::ScriptRunner(World& world, Input& input, Physics& physics,
+ScriptRunner::ScriptRunner(World& world, Input& input, Physics& physics, Audio& audio,
                            const std::vector<ScriptType>& types)
-    : world_(world), input_(input), physics_(physics), types_(types) {}
+    : world_(world), input_(input), physics_(physics), audio_(audio), types_(types) {}
 
 ScriptRunner::~ScriptRunner() {
     // In this order, because a destructor of a script can still ask for others.
@@ -156,6 +156,7 @@ void ScriptRunner::CollectNew(const std::vector<Entity>& entities, std::vector<R
                     script.world_ = &world_;
                     script.input_ = &input_;
                     script.physics_ = &physics_;
+                    script.audio_ = &audio_;
                     script.runner_ = this;
                     script.entity_ = entity;
                     for (const std::string& problem : ApplySavedValues(*type, slot, script)) {

@@ -85,6 +85,11 @@ void DrawToolbar(Editor& editor) {
     ImGui::SetItemTooltip("Moves by 0.5, turns by 15 degrees and scales by 0.1.\n"
                           "Hold Ctrl (Cmd on a Mac) to snap for a moment.");
     ImGui::SameLine();
+    if (ImGui::Checkbox("Animate", &editor.animateScene)) {
+        RestartAnimations(editor);
+    }
+    ImGui::SetItemTooltip("Shows how characters move, without playing the game.");
+    ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     ImGui::SetItemTooltip("Click an object to select it.\n"
                           "Hold the right mouse button to look around, and fly with\n"
@@ -92,9 +97,11 @@ void DrawToolbar(Editor& editor) {
                           "F looks at the selected object. Delete removes it.");
     ImGui::SameLine();
     const RenderStats& stats = editor.stats;
-    ImGui::TextDisabled("%.0f FPS | %d objects, %d skipped | %d triangles",
-                        static_cast<double>(ImGui::GetIO().Framerate), stats.drawn, stats.skipped,
+    ImGui::TextDisabled("%.0f FPS | %d objects | %d triangles",
+                        static_cast<double>(ImGui::GetIO().Framerate), stats.drawn,
                         stats.triangles);
+    ImGui::SetItemTooltip("What is drawn right now. %d more objects are out of sight.",
+                          stats.skipped);
 }
 
 // --- Handles ----------------------------------------------------------------
@@ -240,6 +247,21 @@ Icons DrawIcons(Editor& editor, const SceneOverlay& overlay) {
             icons.Add(entity, *at);
         }
     }
+    for (auto [entity, sound] : world.View<engine::Sound>().each()) {
+        if (const auto at = overlay.ToScreen(world.WorldMatrix(entity).origin)) { // a loudspeaker
+            const ImU32 color = IM_COL32(230, 140, 255, 255);
+            const ImVec2 cone[] = {{at->x - 7, at->y - 3}, {at->x - 3, at->y - 3},
+                                   {at->x + 2, at->y - 8}, {at->x + 2, at->y + 8},
+                                   {at->x - 3, at->y + 3}, {at->x - 7, at->y + 3}};
+            list.AddConcavePolyFilled(cone, 6, color);
+            list.AddPolyline(cone, 6, outline(entity), ImDrawFlags_Closed, 1.5f);
+            for (const float radius : {5.0f, 9.0f}) {
+                list.PathArcTo({at->x + 2, at->y}, radius, -0.8f, 0.8f);
+                list.PathStroke(color, 0, 2.0f);
+            }
+            icons.Add(entity, *at);
+        }
+    }
     for (auto [entity, collider] : world.View<Collider>().each()) {
         const auto at = collider.trigger
                             ? overlay.ToScreen(world.WorldMatrix(entity).Point(collider.center))
@@ -334,27 +356,30 @@ void DrawColliders(Editor& editor, const SceneOverlay& overlay) {
     }
 }
 
-// Shows how far a light reaches and what a camera sees.
+// Shows how far a light or a sound reaches, and what a camera sees.
 void DrawSelection(Editor& editor, Entity selected, const SceneOverlay& overlay) {
     World& world = editor.world;
     const Matrix4 placement = world.WorldMatrix(selected);
 
-    const auto* object = world.TryGet<MeshRenderer>(selected);
-    const auto box = object ? editor.renderer.MeshBounds(object->mesh) : std::nullopt;
-    if (box) {
+    if (const auto box = editor.renderer.BoundsNow(world, selected)) {
         overlay.Box(placement, *box, kSelectionColor);
     } else if (const auto around = VisibleBounds(editor, selected)) {
         overlay.Box({}, *around, IM_COL32(255, 150, 40, 130));
     }
 
+    const auto drawBall = [&](float radius, ImU32 color) {
+        const Vec3 x{radius, 0, 0}, y{0, radius, 0}, z{0, 0, radius};
+        overlay.Circle(placement.origin, x, y, color);
+        overlay.Circle(placement.origin, y, z, color);
+        overlay.Circle(placement.origin, z, x, color);
+    };
+    if (const auto* sound = world.TryGet<engine::Sound>(selected)) {
+        drawBall(sound->range, IM_COL32(230, 140, 255, 130));
+    }
     if (const auto* light = world.TryGet<Light>(selected)) {
         const Vec3 center = placement.origin;
         if (light->type == Light::Type::Point) {
-            const Vec3 x{light->range, 0, 0}, y{0, light->range, 0}, z{0, 0, light->range};
-            const ImU32 color = IM_COL32(255, 230, 120, 130);
-            overlay.Circle(center, x, y, color);
-            overlay.Circle(center, y, z, color);
-            overlay.Circle(center, z, x, color);
+            drawBall(light->range, IM_COL32(255, 230, 120, 130));
         } else {
             const Vec3 end = center - Normalize(placement.axes[2]) * 2.0f;
             overlay.Line(center, end, IM_COL32(255, 230, 120, 255));
@@ -408,7 +433,9 @@ Entity AcceptFiles(Editor& editor, const PicturePlace& place) {
         return target;
     }
     bool dropped = false;
-    if (const AssetId file = AcceptFile({FileKind::Model, FileKind::Prefab}, dropped); dropped) {
+    if (const AssetId file =
+            AcceptFile({FileKind::Model, FileKind::Prefab, FileKind::Sound}, dropped);
+        dropped) {
         AddToScene(editor, file, kNoEntity, PlaceUnderMouse(editor, place));
     }
     if (const AssetId look = AcceptFile({FileKind::Material, FileKind::Picture}, dropped);

@@ -155,6 +155,7 @@ int RunEditor(const Options& options) {
     }
     editor.saveSettings = !automatic;
     editor.openFiles = !automatic;
+    editor.withSound = !automatic;
 
     bool sceneOpened = !editor.sceneFile.empty();
     if (!options.scene.empty()) {

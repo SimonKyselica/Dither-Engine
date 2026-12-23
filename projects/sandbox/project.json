@@ -22,7 +22,9 @@
     "textureSize": 64,
     "textureColors": 16,
     "lighting": true,
-    "fog": true
+    "fog": true,
+    "choppyAnimation": true,
+    "posesPerSecond": 15
   },
   "input": {
     "Move right": {

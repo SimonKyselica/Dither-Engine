@@ -9,6 +9,7 @@
 #include "imgui.h"
 #include "imgui_stdlib.h"
 
+#include "engine/animation.h"
 #include "engine/component_types.h"
 #include "engine/prefab.h"
 #include "engine/script.h"
@@ -18,6 +19,7 @@
 #include "file_view.h"
 #include "objects.h"
 #include "projects.h"
+#include "sounds.h"
 
 using namespace engine;
 
@@ -134,6 +136,18 @@ void DrawColliderButton(Editor& editor, Entity entity) {
     }
 }
 
+void DrawAnimatorHelp(Editor& editor) {
+    if (!SkeletonOf(editor.world, editor.selected,
+                    [&editor](AssetId mesh) { return editor.library.FindSkeleton(mesh); })) {
+        ImGui::TextWrapped("The model of this object has no animations.");
+    } else if (!editor.playing) {
+        if (ImGui::Checkbox("Animate the Scene", &editor.animateScene)) {
+            RestartAnimations(editor);
+        }
+        ImGui::SetItemTooltip("Shows how everything moves, without playing the game.");
+    }
+}
+
 void DrawScripts(Editor& editor, const std::optional<Original>& original, Later& later) {
     Scripts* scripts = editor.world.TryGet<Scripts>(editor.selected);
     if (!scripts) {
@@ -207,6 +221,12 @@ void DrawObject(Editor& editor, Later& later) {
                 DrawMaterialButton(editor, world.Get<MeshRenderer>(selected), later);
             } else if (type.name == "Collider") {
                 DrawColliderButton(editor, selected);
+            } else if (type.name == "Animator") {
+                DrawAnimatorHelp(editor);
+            } else if (type.name == "Sound") {
+                const Sound& sound = world.Get<Sound>(selected);
+                DrawListenButton(editor, sound.file,
+                                 {sound.volume, sound.volume, sound.pitch, sound.loop, true});
             }
         }
         ImGui::PopID();

@@ -38,6 +38,15 @@ struct RenderSettings {
     // drawn at all. The distances and colours belong to the scene: see
     // Environment.
     bool fog = true;
+
+    // The bones of characters move only this often, as in many PS1 games. Everything
+    // else stays smooth.
+    bool choppyAnimation = true;
+    int posesPerSecond = 15;
+    // What UpdateAnimations wants to know.
+    float AnimationRate() const {
+        return choppyAnimation ? static_cast<float>(posesPerSecond) : 0.0f;
+    }
 };
 
 } // namespace engine

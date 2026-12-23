@@ -42,6 +42,7 @@ Stamp StampOf(const fs::path& file) {
 
 struct LoadedModel {
     std::unique_ptr<World> world;
+    Skeleton skeleton;
     AssetLibrary::ModelInfo info;
     std::vector<AssetId> meshes;
     std::vector<AssetId> materials;
@@ -64,7 +65,7 @@ struct AssetLibrary::Impl {
     AssetLibrary& library;
     Renderer& renderer;
     fs::path project;
-    std::array<std::vector<AssetId>, 6> files; // one list for each FileKind
+    std::array<std::vector<AssetId>, 7> files; // one list for each FileKind
     std::map<AssetId, KnownFile> known;
     std::unordered_map<AssetId, LoadedModel> models;
     std::unordered_map<AssetId, std::unique_ptr<World>> prefabs;
@@ -187,6 +188,19 @@ World* AssetLibrary::FindPrefab(AssetId prefab) {
     return (impl_->prefabs[prefab] = std::move(world)).get();
 }
 
+const Skeleton* AssetLibrary::FindSkeleton(AssetId mesh) {
+    Load(mesh);
+    const auto found = impl_->models.find(Impl::FileOf(mesh));
+    return found != impl_->models.end() && !found->second.skeleton.bones.empty()
+               ? &found->second.skeleton
+               : nullptr;
+}
+
+std::optional<std::string> AssetLibrary::ReadSound(AssetId file) {
+    Load(file); // from now on, FindChanges looks after it
+    return ReadWholeFile(PathOf(file));
+}
+
 const AssetLibrary::ModelInfo* AssetLibrary::InfoAbout(AssetId model) {
     Load(model);
     const auto found = impl_->models.find(model);
@@ -277,7 +291,7 @@ void AssetLibrary::Impl::Read(AssetId file) {
         ReadModel(file, state);
         break;
     default:
-        break; // prefabs are read in FindPrefab
+        break; // prefabs are read in FindPrefab, and sounds in ReadSound
     }
     state.read = state.seen = CurrentStamp(file, state);
     if (StampOf(PathOf(file)) != before) {
@@ -396,6 +410,10 @@ void AssetLibrary::Impl::ReadModel(AssetId file, KnownFile& state) {
     loaded.info.objects = static_cast<int>(model.world->View<MeshRenderer>().size());
     loaded.info.materials = static_cast<int>(loaded.materials.size());
     loaded.info.pictures = static_cast<int>(loaded.textures.size());
+    for (const Animation& animation : model.skeleton.animations) {
+        loaded.info.animations.push_back({animation.name, animation.length});
+    }
+    loaded.skeleton = std::move(model.skeleton);
     loaded.world = std::move(model.world);
     AssignPrefabKeys(*loaded.world);
     models[file] = std::move(loaded);

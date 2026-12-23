@@ -10,7 +10,7 @@
 namespace engine {
 
 // What a file in the project folder is used for, judging by its name.
-enum class FileKind { Other, Picture, Material, Model, Prefab, Scene };
+enum class FileKind { Other, Picture, Material, Model, Prefab, Scene, Sound };
 ENGINE_API FileKind KindOfFile(std::string_view name);
 
 ENGINE_API bool FileExists(const std::filesystem::path& file);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/api.h"
+#include "engine/audio.h"
 #include "engine/input.h"
 #include "engine/physics.h"
 #include "engine/script_type.h"
@@ -21,7 +22,7 @@ class Script;
 class ScriptRunner {
 public:
     // Everything must stay alive for as long as the runner.
-    ENGINE_API ScriptRunner(World& world, Input& input, Physics& physics,
+    ENGINE_API ScriptRunner(World& world, Input& input, Physics& physics, Audio& audio,
                             const std::vector<ScriptType>& types);
     ENGINE_API ~ScriptRunner();
     ScriptRunner(const ScriptRunner&) = delete;
@@ -33,6 +34,7 @@ public:
     //   3. All scripts are updated, in the order in which they started.
     // Scripts come last so that they see where everything is now. A camera would
     // tremble if physics moved the player after it.
+    // After this, the program calls UpdateAnimations and Audio::Update.
     ENGINE_API void Update(float dt);
 
     // Calls OnInteract on the target, or on the nearest parent with a script.
@@ -65,6 +67,7 @@ private:
     World& world_;
     Input& input_;
     Physics& physics_;
+    Audio& audio_;
     const std::vector<ScriptType>& types_;
     std::vector<std::unique_ptr<Running>> running_;
     std::unordered_map<Entity, std::vector<Running*>> byEntity_;

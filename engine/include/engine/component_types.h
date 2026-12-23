@@ -18,7 +18,8 @@ namespace engine {
 // and scene files both read these descriptions, and Lua will later.
 
 // Decides how a field is shown and saved.
-// A Material can also be a picture, which is used as it is.
+// A Material can also be a picture, which is used as it is. An Animation is the name of
+// one that the model of the same object has.
 enum class FieldKind {
     Bool,
     Float,
@@ -29,7 +30,9 @@ enum class FieldKind {
     Choice,
     Mesh,
     Material,
-    Texture
+    Texture,
+    Sound,
+    Animation
 };
 
 // A Choice is stored as the position in Field::choices.

@@ -8,7 +8,9 @@
 #include "engine/path_text.h"
 #include "engine/scene_file.h"
 
+#include "objects.h"
 #include "projects.h"
+#include "sounds.h"
 
 using engine::Entity;
 using engine::kNoEntity;
@@ -221,8 +223,14 @@ void StartPlaying(Editor& editor) {
         editor.library.Load(id);
         return editor.renderer.Triangles(id);
     });
+    StopListening(editor);
+    if (editor.withSound) {
+        editor.speakers.Open();
+    }
+    editor.audio = std::make_unique<engine::Audio>(editor.world, editor.speakers);
+    RestartAnimations(editor);
     editor.scripts = std::make_unique<engine::ScriptRunner>(editor.world, editor.input,
-                                                            *editor.physics,
+                                                            *editor.physics, *editor.audio,
                                                             editor.module.Scripts());
 }
 
@@ -232,6 +240,7 @@ void StopPlaying(Editor& editor) {
     }
     editor.scripts.reset();
     editor.physics.reset();
+    editor.audio.reset();
     editor.playing = false;
     editor.edited = false;
     editor.panelToFront = "Scene";

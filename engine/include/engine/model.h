@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/animation.h"
 #include "engine/api.h"
 #include "engine/image.h"
 #include "engine/material.h"
@@ -17,10 +18,14 @@ namespace engine {
 // How a model file is imported. The editor saves this next to the model.
 struct ModelSettings {
     float scale = 1.0f;
+    // Degrees. Things look along their -Z here, which is Y in Blender. Characters that
+    // look at you in the Front view of Blender need 180.
+    float turn = 0.0f;
     // Cuts large triangles into smaller ones. 0 leaves the model as it is.
     // See SplitLongEdges.
     float longestEdge = 1.5f;
     // Gives every object a Collider, so that you can walk on it and not through it.
+    // Those that move in an animation get none.
     bool solid = true;
 };
 
@@ -39,8 +44,12 @@ struct Model {
     std::vector<std::pair<AssetId, Material>> materials;
     std::vector<std::pair<AssetId, ImageData>> textures; // stored inside the file
 
+    // Empty when nothing in the file moves.
+    Skeleton skeleton;
+
     // The objects of the file, below one entity that is named after the file. A
-    // file with a single object has only that one entity.
+    // file with a single object has only that one entity. If something moves, that
+    // entity also has the Animator.
     std::unique_ptr<World> world;
 
     // Other files that belong to this one, except pictures: the .bin of a .gltf

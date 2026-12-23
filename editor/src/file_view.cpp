@@ -12,6 +12,7 @@
 
 #include "fields.h"
 #include "objects.h"
+#include "sounds.h"
 
 using namespace engine;
 
@@ -83,6 +84,12 @@ void DrawModel(Editor& editor) {
     ImGui::Text("%d objects, %d triangles", info->objects, info->triangles);
     ImGui::TextDisabled("%d materials, %d pictures inside", info->materials, info->pictures);
     DrawAddToScene(editor);
+    if (!info->animations.empty() &&
+        ImGui::CollapsingHeader("Animations", ImGuiTreeNodeFlags_DefaultOpen)) {
+        for (const auto& [name, length] : info->animations) {
+            ImGui::BulletText("%s, %.2f seconds", name.c_str(), static_cast<double>(length));
+        }
+    }
     if (!ImGui::CollapsingHeader("Import", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
@@ -96,6 +103,25 @@ void DrawModel(Editor& editor) {
     }
     ImGui::TextWrapped("Longest edge cuts large triangles into smaller ones, so that light and "
                        "textures look right on big walls and floors. 0 turns it off.");
+    ImGui::Spacing();
+    ImGui::TextWrapped("Turn 180 is for characters that walk backwards, because they look at you "
+                       "in the Front view of Blender.");
+}
+
+void DrawSound(Editor& editor) {
+    const float length = editor.speakers.LengthOf(editor.selectedFile);
+    if (length <= 0.0f) {
+        ImGui::TextWrapped("This sound cannot be read. The Console says why.");
+        return;
+    }
+    ImGui::Text("%.2f seconds", static_cast<double>(length));
+    DrawListenButton(editor, editor.selectedFile);
+    ImGui::SameLine();
+    DrawAddToScene(editor);
+    ImGui::Spacing();
+    ImGui::TextWrapped("In a script:\nPlaySound(\"%s\");", AssetName(editor.selectedFile).c_str());
+    ImGui::Spacing();
+    ImGui::TextWrapped("For music, choose it in the Environment panel.");
 }
 
 } // namespace
@@ -119,6 +145,9 @@ void DrawFileView(Editor& editor) {
     case FileKind::Prefab:
         DrawAddToScene(editor);
         ImGui::TextWrapped("To change it, change a copy in the scene and click Apply.");
+        break;
+    case FileKind::Sound:
+        DrawSound(editor);
         break;
     case FileKind::Scene:
     case FileKind::Other:

@@ -79,7 +79,8 @@ void CheckNear(Vec3 a, Vec3 b) {
 void CheckFacing(const Model& model) {
     for (const Model::Mesh& mesh : model.meshes) {
         for (const MeshPart& part : mesh.parts) {
-            const auto& [vertices, indices] = part.data;
+            const auto& vertices = part.data.vertices;
+            const auto& indices = part.data.indices;
             for (std::size_t i = 0; i < indices.size(); i += 3) {
                 const Vertex& a = vertices[indices[i]];
                 const Vec3 facing = Cross(vertices[indices[i + 1]].position - a.position,
@@ -260,7 +261,8 @@ TEST_CASE("large triangles are cut without changing the shape") {
     const auto area = [](const Model::Mesh& mesh) {
         float total = 0.0f;
         for (const MeshPart& part : mesh.parts) {
-            const auto& [v, index] = part.data;
+            const auto& v = part.data.vertices;
+            const auto& index = part.data.indices;
             for (std::size_t i = 0; i < index.size(); i += 3) {
                 total += Length(Cross(v[index[i + 1]].position - v[index[i]].position,
                                       v[index[i + 2]].position - v[index[i]].position)) / 2;
@@ -273,7 +275,8 @@ TEST_CASE("large triangles are cut without changing the shape") {
     // The wall is stretched to three times its size in Blender. That counts.
     const Matrix4 placement = cut.world->WorldMatrix(cut.world->Find("Wall"));
     for (const MeshPart& part : MeshOf(cut, "Wall").parts) {
-        const auto& [v, index] = part.data;
+        const auto& v = part.data.vertices;
+        const auto& index = part.data.indices;
         for (std::size_t i = 0; i < index.size(); ++i) {
             const std::size_t next = i % 3 == 2 ? i - 2 : i + 1;
             CHECK(Length(placement.Direction(v[index[i]].position - v[index[next]].position)) <=

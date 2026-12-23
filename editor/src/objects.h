@@ -5,15 +5,17 @@
 #include "editor.h"
 
 enum class NewObject {
-    Empty, Cube, Sphere, Cylinder, Floor, PointLight, DirectionalLight, Camera, Character, Trigger
+    Empty, Cube, Sphere, Cylinder, Floor, PointLight, DirectionalLight, Camera, Character, Trigger,
+    Sound
 };
 
 // Adds an object and selects it. Without a parent, it appears in front of the
 // Scene view.
 void CreateObject(Editor& editor, NewObject kind, engine::Entity parent = engine::kNoEntity);
 
-// Adds a copy of a model or prefab and selects it. Without a position, it appears
-// in front of the Scene view, or in the middle of its parent.
+// Adds a copy of a model or prefab, or an object that plays a sound, and selects it.
+// Without a position, it appears in front of the Scene view, or in the middle of its
+// parent.
 void AddToScene(Editor& editor, engine::AssetId file, engine::Entity parent = engine::kNoEntity,
                 std::optional<engine::Vec3> position = std::nullopt);
 
@@ -26,6 +28,9 @@ void FitCollider(Editor& editor, engine::Entity entity);
 // A click on one part of a model selects the whole model first. The next click
 // selects the part.
 engine::Entity WhatToSelect(Editor& editor, engine::Entity clicked);
+
+// All animations go back to their first moment.
+void RestartAnimations(Editor& editor);
 
 void DuplicateSelected(Editor& editor);
 void DeleteSelected(Editor& editor);

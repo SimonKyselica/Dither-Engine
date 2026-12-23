@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -18,10 +19,17 @@ struct Vertex {
     Vec3 color{1.0f, 1.0f, 1.0f};
 };
 
+// Which joints a corner follows, and how much. See Skeleton. The shares together are 1.
+struct JointShares {
+    std::array<std::uint16_t, 4> joints{};
+    std::array<float, 4> shares{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
 // A shape in normal memory. Every three indices make one triangle.
 struct MeshData {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
+    std::vector<JointShares> joints; // one for each vertex, or none if it has no bones
 };
 
 // The part of a mesh that has the same material everywhere.
@@ -67,7 +75,7 @@ ENGINE_API void AddCylinder(MeshData& mesh, Vec3 center, float radius, float hei
 // Light, fog and texture warping are worked out per corner, so a large wall with
 // only four corners would look wrong. Lengths are multiplied by `scale` first,
 // for meshes that will be shown larger. Triangles that share an edge are always
-// cut at the same point, so no gaps appear.
+// cut at the same point, so no gaps appear. Meshes with bones stay as they are.
 ENGINE_API void SplitLongEdges(MeshData& mesh, float longest, float scale = 1.0f);
 
 // Gives every triangle its own corners, with normals that make it look flat.

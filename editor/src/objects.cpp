@@ -10,7 +10,9 @@
 #include "imgui.h"
 
 #include "engine/camera_view.h"
+#include "engine/files.h"
 #include "engine/mesh.h"
+#include "engine/path_text.h"
 #include "engine/prefab.h"
 
 using namespace engine;
@@ -33,6 +35,7 @@ constexpr Recipe kRecipes[] = {
     {NewObject::Camera, "Camera", ""},
     {NewObject::Character, "Character", ""},
     {NewObject::Trigger, "Trigger", ""},
+    {NewObject::Sound, "Sound", ""},
 };
 
 // Adds a number if a neighbour already has this name: "Crate", "Crate 2", ...
@@ -90,14 +93,12 @@ void Include(std::optional<Bounds>& bounds, Vec3 point) {
 }
 
 void IncludeEntity(Editor& editor, Entity entity, std::optional<Bounds>& bounds) {
-    if (const auto* object = editor.world.TryGet<MeshRenderer>(entity)) {
-        if (const auto box = editor.renderer.MeshBounds(object->mesh)) {
-            const Matrix4 matrix = editor.world.WorldMatrix(entity);
-            for (int corner = 0; corner < 8; ++corner) {
-                Include(bounds, matrix.Point({corner & 1 ? box->high.x : box->low.x,
-                                              corner & 2 ? box->high.y : box->low.y,
-                                              corner & 4 ? box->high.z : box->low.z}));
-            }
+    if (const auto box = editor.renderer.BoundsNow(editor.world, entity)) {
+        const Matrix4 matrix = editor.world.WorldMatrix(entity);
+        for (int corner = 0; corner < 8; ++corner) {
+            Include(bounds, matrix.Point({corner & 1 ? box->high.x : box->low.x,
+                                          corner & 2 ? box->high.y : box->low.y,
+                                          corner & 4 ? box->high.z : box->low.z}));
         }
     }
     for (const Entity child : editor.world.Children(entity)) {
@@ -160,6 +161,9 @@ void CreateObject(Editor& editor, NewObject kind, Entity parent) {
         world.Add(entity,
                   Collider{.shape = Collider::Shape::Box, .size = {2, 2, 2}, .trigger = true});
         transform.position.y += 1.0f; // stands on the floor
+    } else if (kind == NewObject::Sound) {
+        world.Add<engine::Sound>(entity);
+        transform.position.y += 1.0f; // easier to click than on the floor
     }
     world.Get<Transform>(entity) = transform;
 
@@ -172,6 +176,18 @@ void AddToScene(Editor& editor, AssetId file, Entity parent, std::optional<Vec3>
     World& world = editor.world;
     if (parent == kNoEntity && !position) {
         position = PointInFrontOfView(editor, world, false);
+    }
+    if (KindOfFile(AssetName(file)) == FileKind::Sound) {
+        CreateObject(editor, NewObject::Sound, parent);
+        world.Get<engine::Sound>(editor.selected).file = file;
+        if (position) {
+            world.Get<Transform>(editor.selected).position = *position + Vec3{0, 1, 0};
+        }
+        const std::string name = PathText(PathFromText(AssetName(file)).stem());
+        world.Get<Name>(editor.selected).value.clear(); // not its own neighbour
+        world.Get<Name>(editor.selected).value = FreeName(world, parent, name);
+        editor.message = "Added " + world.Get<Name>(editor.selected).value;
+        return;
     }
     const Entity entity = AddPrefab(world, file, parent);
     if (entity == kNoEntity) {
@@ -237,6 +253,13 @@ Entity WhatToSelect(Editor& editor, Entity clicked) {
     return original->copy;
 }
 
+void RestartAnimations(Editor& editor) {
+    for (auto [entity, animator] : editor.world.View<Animator>().each()) {
+        animator.time = 0.0f;
+        animator.state = {};
+    }
+}
+
 void DuplicateSelected(Editor& editor) {
     World& world = editor.world;
     if (!world.IsValid(editor.selected)) {
@@ -283,7 +306,8 @@ void LookAtSelected(Editor& editor) {
 void DrawCreateMenu(Editor& editor, Entity parent) {
     for (const Recipe& recipe : kRecipes) {
         if (recipe.kind == NewObject::Cube || recipe.kind == NewObject::PointLight ||
-            recipe.kind == NewObject::Camera || recipe.kind == NewObject::Trigger) {
+            recipe.kind == NewObject::Camera || recipe.kind == NewObject::Trigger ||
+            recipe.kind == NewObject::Sound) {
             ImGui::Separator();
         }
         if (ImGui::MenuItem(recipe.name)) {

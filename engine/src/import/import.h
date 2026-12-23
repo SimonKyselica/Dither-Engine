@@ -17,6 +17,8 @@ struct ImportedObject {
     int parent = -1; // position in the list; parents come before their children
     Transform transform;
     int mesh = -1; // position in ImportedFile::meshes
+    // Follows the bones. Its place is a part of the mesh already.
+    bool moves = false;
 };
 
 struct ImportedFile {

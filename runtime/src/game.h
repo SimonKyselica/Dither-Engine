@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine/asset_library.h"
+#include "engine/audio.h"
 #include "engine/input.h"
 #include "engine/mouse_lock.h"
 #include "engine/physics.h"
@@ -13,6 +14,7 @@
 #include "engine/renderer.h"
 #include "engine/script_runner.h"
 #include "engine/script_type.h"
+#include "engine/speakers.h"
 #include "engine/world.h"
 
 // Everything that is read before the window opens.
@@ -31,6 +33,7 @@ public:
     // Returns why there is nothing to play, or an empty text.
     std::string Start();
 
+    void OpenSpeakers() { speakers_.Open(); } // without this, the game is silent
     void Frame(float dt); // moves and draws everything
     void Pause() { paused_ = true; }
     bool WantsToQuit() const { return quit_; }
@@ -45,7 +48,9 @@ private:
     engine::Renderer renderer_;
     engine::AssetLibrary library_{renderer_};
     engine::Picture picture_;
+    engine::Speakers speakers_{[this](engine::AssetId file) { return library_.ReadSound(file); }};
     std::optional<engine::Physics> physics_;
+    std::optional<engine::Audio> audio_;
     std::optional<engine::ScriptRunner> scripts_; // destroyed first: it uses the others
 
     engine::MouseLock mouse_;

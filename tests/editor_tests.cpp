@@ -32,6 +32,7 @@
 #include "projects.h"
 #include "scene_overlay.h"
 #include "ui_test_hooks.h"
+#include "wav.h"
 
 namespace fs = std::filesystem;
 using engine::AssetId;
@@ -838,6 +839,115 @@ TEST_CASE("a file that changes while playing appears at once and stays after Sto
     CHECK(editor.world.Find("Wall") == kNoEntity);
     user.Press(kCtrl | ImGuiKey_Z);
     CHECK(editor.world.Find("room") == kNoEntity);
+}
+
+TEST_CASE("a character can be animated without playing the game") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    CopyInto(user, "crane.glb", "models/crane.glb");
+    user.Frames(kUntilNoticed);
+    user.Click("crane.glb", "Project");
+    const auto& animations = editor.library.InfoAbout(editor.selectedFile)->animations;
+    CHECK(animations.size() == 2);
+
+    AddToScene(editor, engine::Asset("models/crane.glb"));
+    user.Frames(4);
+    // Undo makes all objects anew, so always look for it again.
+    const auto animator = [&]() -> engine::Animator& {
+        return world.Get<engine::Animator>(world.Find("crane"));
+    };
+    CHECK(animator().animation == "Idle");
+    CHECK_FALSE(animator().state.joints.empty());
+    CHECK(animator().time == 0.0f); // still until somebody wants to see it
+
+    user.ClickAt(user.RowsAbove("Loop", 1));
+    CHECK(user.IsOutside("Inspector", "Idle"));
+    user.Click("Bend");
+    CHECK(animator().animation == "Bend");
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(animator().animation == "Idle");
+    user.Press(kCtrl | ImGuiKey_Y);
+
+    const std::string scene = user.Scene();
+    user.Click("Animate", "Scene");
+    CHECK(editor.animateScene);
+    CHECK(animator().time > 0.0f);
+    user.Click("Animate", "Scene");
+    CHECK(animator().time == 0.0f);
+    CHECK(user.Scene() == scene); // that is no change of the scene
+
+    // The box of the selected object fits the pose.
+    const auto height = [&] { return VisibleBounds(editor, world.Find("Hook"))->high.y; };
+    const float before = height();
+    animator().time = 0.99f;
+    animator().state = {.playing = "Bend"};
+    user.Frames(2);
+    CHECK(height() < before - 1.0f);
+
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(editor.playing);
+    CHECK(animator().time < 0.5f); // from the beginning
+    user.Frames(30);
+    CHECK(animator().time > 0.4f);
+    user.Press(kCtrl | ImGuiKey_P);
+    user.Frames(2);
+    CHECK(animator().time == 0.0f);
+
+    // An animation that the file does not have any more.
+    CopyInto(user, "gate.glb", "models/crane.glb");
+    user.Frames(kUntilNoticed);
+    CHECK(animator().animation == "Bend");
+}
+
+TEST_CASE("sounds are listened to, and dragged into the scene") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    editor.camera.SetView({.position = {0, 3, 10}, .pitch = -15});
+    CreateObject(editor, NewObject::Floor);
+    const fs::path elsewhere = user.project.string() + "-elsewhere";
+    fs::create_directories(elsewhere);
+    std::ofstream(elsewhere / "hum.wav", std::ios::binary) << Wav({0.5f}, 3.0f);
+    ImportFiles(editor, {elsewhere / "hum.wav"});
+    fs::remove_all(elsewhere);
+    const engine::AssetId hum = engine::Asset("sounds/hum.wav");
+    CHECK(editor.selectedFile == hum);
+    user.Frames(kUntilNoticed);
+
+    user.Click("Listen", "Inspector");
+    CHECK(editor.speakers.IsPlaying(editor.listeningTo));
+    user.Click("Stop listening", "Inspector");
+    CHECK_FALSE(editor.speakers.IsPlaying(editor.listeningTo));
+    user.DoubleClick("hum.wav", "Project");
+    CHECK(editor.speakers.IsPlaying(editor.listeningTo));
+
+    const std::string before = user.Scene();
+    user.Drag(user.Where("hum.wav", "Project"), user.InScene({1, 0, 2}));
+    CHECK(user.NameOfSelected() == "hum");
+    CHECK(world.Get<engine::Sound>(editor.selected).file == hum);
+    CHECK(user.TransformOf("hum").position.x == doctest::Approx(1.0f).epsilon(0.05));
+    CHECK(user.TransformOf("hum").position.y == doctest::Approx(1.0f).epsilon(0.05));
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(user.Scene() == before);
+    user.Press(kCtrl | ImGuiKey_Y);
+
+    editor.selected = kNoEntity;
+    user.Frames(2);
+    user.ClickAt(user.InScene(user.TransformOf("hum").position));
+    CHECK(user.NameOfSelected() == "hum");
+
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(editor.playing);
+    CHECK_FALSE(editor.speakers.IsPlaying(editor.listeningTo));
+    REQUIRE(editor.audio);
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK_FALSE(editor.audio);
+
+    // A new version of the file is used at once.
+    std::ofstream(user.project / "sounds" / "hum.wav", std::ios::binary) << Wav({0.5f}, 1.0f);
+    user.Frames(kUntilNoticed);
+    CHECK(editor.speakers.LengthOf(hum) == doctest::Approx(1.0f));
 }
 
 TEST_CASE("a material can be made, edited and undone") {

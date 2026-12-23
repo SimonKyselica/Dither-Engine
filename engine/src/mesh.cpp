@@ -176,7 +176,7 @@ Vertex Middle(const Vertex& a, const Vertex& b) {
 
 void SplitLongEdges(MeshData& mesh, float longest, float scale) {
     using Triangle = std::array<std::uint32_t, 3>;
-    if (longest <= 0.0f || scale <= 0.0f) {
+    if (longest <= 0.0f || scale <= 0.0f || !mesh.joints.empty()) {
         return;
     }
     const float limit = longest / scale;
@@ -242,6 +242,9 @@ void MakeFlat(MeshData& mesh) {
         Vertex corners[3];
         for (std::size_t n = 0; n < 3; ++n) {
             corners[n] = mesh.vertices[mesh.indices[i + n]];
+            if (!mesh.joints.empty()) {
+                flat.joints.push_back(mesh.joints[mesh.indices[i + n]]);
+            }
         }
         const Vec3 normal = Normalize(Cross(corners[1].position - corners[0].position,
                                             corners[2].position - corners[0].position));

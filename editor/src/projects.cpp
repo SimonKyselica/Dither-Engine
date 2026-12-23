@@ -17,6 +17,7 @@
 #include "engine/scene_file.h"
 
 #include "project_panel.h"
+#include "sounds.h"
 
 namespace fs = std::filesystem;
 using namespace engine;
@@ -206,6 +207,8 @@ void OpenProject(Editor& editor, const fs::path& folder) {
     if (!editor.projectFolder.has_filename()) {
         editor.projectFolder = editor.projectFolder.parent_path(); // it ended with a slash
     }
+    StopListening(editor);
+    editor.speakers.ForgetAll();
     editor.library.Open(editor.projectFolder);
     editor.world.prefabs = &editor.library;
     editor.gameLibrary = GameLibraryOf(editor.projectFolder);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/asset_library.h"
+#include "engine/audio.h"
 #include "engine/game_module.h"
 #include "engine/input.h"
 #include "engine/physics.h"
@@ -15,6 +16,7 @@
 #include "engine/render_settings.h"
 #include "engine/renderer.h"
 #include "engine/script_runner.h"
+#include "engine/speakers.h"
 #include "engine/world.h"
 
 #include "console.h"
@@ -65,6 +67,11 @@ struct Editor {
     // running scripts is inside the module.
     engine::GameModule module;
     engine::Input input;
+    engine::Speakers speakers{[this](engine::AssetId file) { return library.ReadSound(file); }};
+    bool withSound = false;   // automatic tests are silent
+    int listeningTo = 0;      // a sound that the user is trying out; see Speakers::Play
+    bool animateScene = false; // characters also move while nobody is playing
+    std::unique_ptr<engine::Audio> audio;          // only while playing
     std::unique_ptr<engine::Physics> physics;      // only while playing
     std::unique_ptr<engine::ScriptRunner> scripts; // only while playing
     engine::Renderer renderer;

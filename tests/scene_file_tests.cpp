@@ -32,6 +32,7 @@ FieldValue UnusualValue(const Field& field, const void* object, float seed) {
     case FieldKind::Integer:
         return static_cast<int>(seed) + 1000;
     case FieldKind::Text:
+    case FieldKind::Animation:
         return "text " + std::to_string(seed);
     case FieldKind::Vector:
     case FieldKind::Color:
@@ -41,6 +42,7 @@ FieldValue UnusualValue(const Field& field, const void* object, float seed) {
     case FieldKind::Mesh:
     case FieldKind::Material:
     case FieldKind::Texture:
+    case FieldKind::Sound:
         return Asset("some folder/žltá stena \"" + std::to_string(seed) + "\"");
     }
     return false;

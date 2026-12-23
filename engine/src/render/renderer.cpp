@@ -4,12 +4,15 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "raylib.h"
 #include "rlgl.h"
 
+#include "engine/animation.h"
 #include "render/light_list.h"
 #include "render/shaders.h"
 #include "render/view_volume.h"
@@ -24,6 +27,16 @@ constexpr std::size_t kMaxVertices = 65536; // raylib stores indices in 16 bits
 struct LoadedPart {
     Mesh mesh{};
     AssetId material = AssetId::None;
+    std::vector<JointShares> joints; // of each corner; empty for a mesh without bones
+    // Whether the graphics card has the corners of some pose, and not the original ones.
+    mutable bool isPosed = false;
+};
+
+// All corners that follow a joint are inside this ball, which moves along with it.
+struct JointBall {
+    std::size_t joint = 0;
+    Vec3 center;
+    float radius = 0.0f;
 };
 
 struct MeshSlot {
@@ -34,6 +47,8 @@ struct MeshSlot {
     // The smallest easy ball around the mesh, used to skip unseen objects.
     Vec3 center;
     float radius = 0.0f;
+    std::vector<JointBall> balls;
+    std::size_t jointCount = 0; // how many a pose must have at least
 };
 
 // Keeps the picture as it was, so the PS1 version can be made again whenever
@@ -130,14 +145,147 @@ void ResizeTarget(RenderTexture2D& target, int width, int height) {
     target = LoadRenderTexture(width, height);
 }
 
-// Where a line starting at `origin` hits the mesh: 1 = at origin + direction.
-// Returns a negative number if it misses. Uses the copy of the mesh that raylib
-// keeps in normal memory.
-float HitMesh(const Mesh& mesh, Vec3 origin, Vec3 direction, bool twoSided) {
-    const auto corner = [&mesh](int index) {
-        const float* p = &mesh.vertices[mesh.indices[index] * 3];
-        return Vec3{p[0], p[1], p[2]};
+Vec3 VertexAt(const Mesh& mesh, std::size_t index) {
+    const float* p = &mesh.vertices[index * 3];
+    return {p[0], p[1], p[2]};
+}
+
+// How the bones move the corners of an entity's mesh right now. Returns nullptr if
+// nothing does.
+const std::vector<Matrix4>* PoseOf(World& world, Entity entity, const MeshSlot& slot) {
+    if (slot.jointCount == 0) {
+        return nullptr;
+    }
+    const Animator* animator = AnimatorAbove(world, entity);
+    // A model that was just exported again can have more bones than the pose.
+    return animator && animator->state.joints.size() >= slot.jointCount ? &animator->state.joints
+                                                                        : nullptr;
+}
+
+// Where the corners are, in a pose or, for nullptr, without one. The PS1 worked this out
+// on its processor too, and with so few corners that is quick.
+std::vector<Vec3> CornersIn(const std::vector<Matrix4>* pose, const LoadedPart& part) {
+    std::vector<Vec3> corners(static_cast<std::size_t>(part.mesh.vertexCount));
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const Vec3 corner = VertexAt(part.mesh, i);
+        if (!pose) {
+            corners[i] = corner;
+            continue;
+        }
+        const JointShares& joints = part.joints[i];
+        for (std::size_t n = 0; n < 4; ++n) {
+            if (joints.shares[n] > 0.0f) {
+                corners[i] += (*pose)[joints.joints[n]].Point(corner) * joints.shares[n];
+            }
+        }
+    }
+    return corners;
+}
+
+std::vector<Vec3> NormalsIn(const std::vector<Matrix4>& pose, const LoadedPart& part) {
+    std::vector<Vec3> normals(static_cast<std::size_t>(part.mesh.vertexCount));
+    for (std::size_t i = 0; i < normals.size(); ++i) {
+        const float* p = &part.mesh.normals[i * 3];
+        const Vec3 normal{p[0], p[1], p[2]};
+        const JointShares& joints = part.joints[i];
+        for (std::size_t n = 0; n < 4; ++n) {
+            if (joints.shares[n] > 0.0f) {
+                normals[i] += pose[joints.joints[n]].Direction(normal) * joints.shares[n];
+            }
+        }
+        normals[i] = Normalize(normals[i]);
+    }
+    return normals;
+}
+
+// Sends the corners of a pose to the graphics card, or the original ones for nullptr.
+void SendPose(const std::vector<Matrix4>* pose, const LoadedPart& part) {
+    if (!pose && !part.isPosed) {
+        return;
+    }
+    constexpr int kPositions = 0; // the numbers that raylib gives to these lists
+    constexpr int kNormals = 2;
+    const int size = part.mesh.vertexCount * static_cast<int>(sizeof(Vec3));
+    if (pose) {
+        UpdateMeshBuffer(part.mesh, kPositions, CornersIn(pose, part).data(), size, 0);
+        UpdateMeshBuffer(part.mesh, kNormals, NormalsIn(*pose, part).data(), size, 0);
+    } else {
+        UpdateMeshBuffer(part.mesh, kPositions, part.mesh.vertices, size, 0);
+        UpdateMeshBuffer(part.mesh, kNormals, part.mesh.normals, size, 0);
+    }
+    part.isPosed = pose != nullptr;
+}
+
+float LargestScale(const Matrix4& matrix) {
+    return std::max({Length(matrix.axes[0]), Length(matrix.axes[1]), Length(matrix.axes[2])});
+}
+
+void Include(std::optional<Bounds>& bounds, Vec3 low, Vec3 high) {
+    if (!bounds) {
+        bounds = Bounds{low, high};
+        return;
+    }
+    Vec3& a = bounds->low;
+    Vec3& b = bounds->high;
+    a = {std::min(a.x, low.x), std::min(a.y, low.y), std::min(a.z, low.z)};
+    b = {std::max(b.x, high.x), std::max(b.y, high.y), std::max(b.z, high.z)};
+}
+
+// Finds the balls. A corner that follows several joints always stays between them.
+void MeasureJoints(MeshSlot& slot) {
+    std::map<std::size_t, std::optional<Bounds>> boxes;
+    const auto forEach = [&slot](auto function) {
+        for (const LoadedPart& part : slot.parts) {
+            for (std::size_t i = 0; i < part.joints.size(); ++i) {
+                for (std::size_t n = 0; n < 4; ++n) {
+                    if (part.joints[i].shares[n] > 0.0f) {
+                        function(std::size_t{part.joints[i].joints[n]}, VertexAt(part.mesh, i));
+                    }
+                }
+            }
+        }
     };
+    forEach([&](std::size_t joint, Vec3 corner) { Include(boxes[joint], corner, corner); });
+    std::map<std::size_t, JointBall> balls;
+    for (const auto& [joint, box] : boxes) {
+        balls[joint] = {joint, (box->low + box->high) * 0.5f, 0.0f};
+        slot.jointCount = std::max(slot.jointCount, joint + 1);
+    }
+    forEach([&](std::size_t joint, Vec3 corner) {
+        JointBall& ball = balls[joint];
+        ball.radius = std::max(ball.radius, Length(corner - ball.center));
+    });
+    for (const auto& [joint, ball] : balls) {
+        slot.balls.push_back(ball);
+    }
+}
+
+// A ball around the whole mesh in this pose. Working out all corners takes much longer.
+JointBall BallAround(const MeshSlot& slot, const std::vector<Matrix4>* pose) {
+    if (!pose) {
+        return {0, slot.center, slot.radius};
+    }
+    std::vector<JointBall> moved;
+    std::optional<Bounds> box;
+    for (const JointBall& ball : slot.balls) {
+        const Matrix4& joint = (*pose)[ball.joint];
+        const float radius = ball.radius * LargestScale(joint);
+        moved.push_back({ball.joint, joint.Point(ball.center), radius});
+        const Vec3 around{radius, radius, radius};
+        Include(box, moved.back().center - around, moved.back().center + around);
+    }
+    JointBall whole{0, (box->low + box->high) * 0.5f, 0.0f};
+    for (const JointBall& ball : moved) {
+        whole.radius = std::max(whole.radius, Length(ball.center - whole.center) + ball.radius);
+    }
+    return whole;
+}
+
+// Where a line starting at `origin` hits the mesh: 1 = at origin + direction.
+// Returns a negative number if it misses. The corners are those of the mesh.
+float HitMesh(const Mesh& mesh, const std::vector<Vec3>& corners, Vec3 origin, Vec3 direction,
+              bool twoSided) {
+    const auto corner = [&](int index) { return corners[mesh.indices[index]]; };
     float nearest = -1.0f;
     for (int i = 0; i < mesh.triangleCount * 3; i += 3) {
         const Vec3 a = corner(i);
@@ -183,7 +331,7 @@ Mesh UploadPart(const MeshData& data) {
     for (std::size_t i = 0; i < data.indices.size(); ++i) {
         mesh.indices[i] = static_cast<unsigned short>(data.indices[i]);
     }
-    UploadMesh(&mesh, false);
+    UploadMesh(&mesh, !data.joints.empty()); // true means that it will change often
     return mesh;
 }
 
@@ -202,7 +350,8 @@ void Unload(TextureSlot& slot) {
 
 // One part of an object, ready to be drawn.
 struct DrawItem {
-    const Mesh* mesh = nullptr;
+    const LoadedPart* part = nullptr;
+    const std::vector<Matrix4>* pose = nullptr;
     Material material;
     Vec3 tint; // of the object
     bool lit = true;
@@ -347,9 +496,10 @@ bool Renderer::SetMesh(AssetId id, const std::vector<MeshPart>& parts) {
         for (const Vertex& vertex : part.data.vertices) {
             slot.radius = std::max(slot.radius, Length(vertex.position - slot.center));
         }
-        slot.parts.push_back({UploadPart(part.data), part.material});
+        slot.parts.push_back({UploadPart(part.data), part.material, part.data.joints});
         slot.triangles += slot.parts.back().mesh.triangleCount;
     }
+    MeasureJoints(slot);
     MeshSlot& target = SlotFor(impl_->meshes, id);
     Unload(target);
     target = std::move(slot);
@@ -426,13 +576,31 @@ std::optional<Bounds> Renderer::MeshBounds(AssetId id) const {
     return slot ? std::optional(slot->bounds) : std::nullopt;
 }
 
+std::optional<Bounds> Renderer::BoundsNow(World& world, Entity entity) const {
+    const auto* object = world.TryGet<MeshRenderer>(entity);
+    const MeshSlot* slot = object ? FindSlot(impl_->meshes, object->mesh) : nullptr;
+    if (!slot) {
+        return std::nullopt;
+    }
+    const std::vector<Matrix4>* pose = PoseOf(world, entity, *slot);
+    if (!pose) {
+        return slot->bounds;
+    }
+    std::optional<Bounds> bounds;
+    for (const LoadedPart& part : slot->parts) {
+        for (const Vec3 corner : CornersIn(pose, part)) {
+            Include(bounds, corner, corner);
+        }
+    }
+    return bounds;
+}
+
 std::vector<Vec3> Renderer::Triangles(AssetId id) const {
     std::vector<Vec3> corners;
     if (const MeshSlot* slot = FindSlot(impl_->meshes, id)) {
         for (const LoadedPart& part : slot->parts) {
             for (int i = 0; i < part.mesh.triangleCount * 3; ++i) {
-                const float* p = &part.mesh.vertices[part.mesh.indices[i] * 3];
-                corners.push_back({p[0], p[1], p[2]});
+                corners.push_back(VertexAt(part.mesh, part.mesh.indices[i]));
             }
         }
     }
@@ -579,10 +747,10 @@ RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
             .lit = settings.lighting && object.lit,
             .placement = world.WorldMatrix(entity),
         };
-        item.center = item.placement.Point(slot->center);
-        item.radius = slot->radius * std::max({Length(item.placement.axes[0]),
-                                               Length(item.placement.axes[1]),
-                                               Length(item.placement.axes[2])});
+        item.pose = PoseOf(world, entity, *slot);
+        const JointBall ball = BallAround(*slot, item.pose);
+        item.center = item.placement.Point(ball.center);
+        item.radius = ball.radius * LargestScale(item.placement);
         if (!visible.Touches(item.center, item.radius)) {
             ++stats.skipped;
             continue;
@@ -591,7 +759,7 @@ RenderStats Renderer::Impl::DrawScene(World& world, const CameraView& view,
         stats.triangles += slot->triangles;
         item.distance = Length(item.center - view.position);
         for (const LoadedPart& part : slot->parts) {
-            item.mesh = &part.mesh;
+            item.part = &part;
             item.material = MaterialFor(object.material, part.material);
             (IsSeeThrough(item.material) ? seeThrough : solid).push_back(item);
         }
@@ -640,13 +808,14 @@ void Renderer::Impl::Draw(const DrawItem& item, const std::vector<ActiveLight>& 
     map.color = ToColor(tint, IsSeeThrough(look) ? look.opacity : 1.0f);
     map.texture = TextureFor(look.texture, settings);
 
+    SendPose(item.pose, *item.part);
     // The graphics card tells front from back by the order of the corners, and
     // mirroring an object turns that around.
     const bool mirrored = IsMirrored(item.placement);
     const auto drawSide = [&](bool front) {
         SetFloat(uniform.normalSign, front ? 1.0f : -1.0f);
         rlSetCullFace(front != mirrored ? RL_CULL_FACE_BACK : RL_CULL_FACE_FRONT);
-        DrawMesh(*item.mesh, material, ToRaylib(item.placement));
+        DrawMesh(item.part->mesh, material, ToRaylib(item.placement));
     };
     if (look.twoSided) {
         drawSide(false); // first, so that glass shows its far side behind the near one
@@ -705,9 +874,11 @@ PickedObject Renderer::Pick(World& world, const CameraView& camera, const Render
         if (!inverse) {
             continue;
         }
+        const std::vector<Matrix4>* pose = PoseOf(world, entity, *slot);
         for (const LoadedPart& part : slot->parts) {
             const float distance =
-                HitMesh(part.mesh, inverse->Point(origin), inverse->Direction(direction),
+                HitMesh(part.mesh, CornersIn(pose, part), inverse->Point(origin),
+                        inverse->Direction(direction),
                         impl_->MaterialFor(object.material, part.material).twoSided);
             if (distance > kNearDistance && distance < nearest) {
                 nearest = distance;

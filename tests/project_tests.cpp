@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -15,6 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "engine/animation.h"
+#include "engine/audio.h"
+#include "engine/component_types.h"
 #include "engine/files.h"
 #include "engine/game_module.h"
 #include "engine/input.h"
@@ -141,13 +145,23 @@ public:
             AssignPrefabKeys(*prefab);
             return (prefabs_[id] = std::move(prefab)).get();
         }
-        Model model = LoadModel(SANDBOX, name);
+        ModelSettings settings;
+        if (const auto text = ReadWholeFile(fs::path(SANDBOX) / (name + ".import"))) {
+            CHECK(FieldsFromText(*text, ModelSettingsFields(), &settings) == "");
+        }
+        Model model = LoadModel(SANDBOX, name, settings);
         REQUIRE_MESSAGE(model.error.empty(), name, ": ", model.error);
         AssignPrefabKeys(*model.world);
         for (Model::Mesh& mesh : model.meshes) {
             meshes_[mesh.id] = std::move(mesh.parts);
+            skeletons_[mesh.id] = model.skeleton;
         }
         return (world = std::move(model.world)).get();
+    }
+
+    const Skeleton* FindSkeleton(AssetId mesh) const {
+        const auto found = skeletons_.find(mesh);
+        return found != skeletons_.end() && !found->second.bones.empty() ? &found->second : nullptr;
     }
 
     std::vector<Vec3> Triangles(AssetId mesh) const {
@@ -165,11 +179,13 @@ public:
 private:
     std::map<AssetId, std::unique_ptr<World>> prefabs_;
     std::map<AssetId, std::vector<MeshPart>> meshes_;
+    std::map<AssetId, Skeleton> skeletons_;
 };
 
 // Plays a scene and presses keys. 50 frames are one second.
 struct Playthrough {
-    explicit Playthrough(const GameModule& game) : scripts(world, input, physics, game.Scripts()) {
+    explicit Playthrough(const GameModule& game)
+        : scripts(world, input, physics, audio, game.Scripts()) {
         world.prefabs = &files;
         input.actions = DefaultInputActions();
     }
@@ -182,6 +198,9 @@ struct Playthrough {
                 },
                 0.02f);
             scripts.Update(0.02f);
+            UpdateAnimations(
+                world, [this](AssetId mesh) { return files.FindSkeleton(mesh); }, 0.02f, 15.0f);
+            audio.Update(0.02f);
         }
     }
 
@@ -198,6 +217,8 @@ struct Playthrough {
     Input input;
     std::set<std::string> held;
     Physics physics{world, [this](AssetId mesh) { return files.Triangles(mesh); }};
+    Speakers speakers{[](AssetId file) { return ReadWholeFile(fs::path(SANDBOX) / AssetName(file)); }};
+    Audio audio{world, speakers};
     ScriptRunner scripts;
 };
 
@@ -289,7 +310,9 @@ TEST_CASE("you write the door from the plan, build it, and tune its speed") {
     {
         Input input;
         Physics physics(world);
-        ScriptRunner scripts(world, input, physics, module.Scripts());
+        Speakers speakers([](AssetId) { return std::nullopt; });
+        Audio audio(world, speakers);
+        ScriptRunner scripts(world, input, physics, audio, module.Scripts());
         scripts.Update(0.1f);
         scripts.Interact(entity, kNoEntity);
         scripts.Update(1.0f);
@@ -310,7 +333,9 @@ TEST_CASE("you write the door from the plan, build it, and tune its speed") {
     {
         Input input;
         Physics physics(world);
-        ScriptRunner scripts(world, input, physics, module.Scripts());
+        Speakers speakers([](AssetId) { return std::nullopt; });
+        Audio audio(world, speakers);
+        ScriptRunner scripts(world, input, physics, audio, module.Scripts());
         scripts.Update(0.1f);
         scripts.Interact(entity, kNoEntity);
         scripts.Update(0.1f);
@@ -500,6 +525,82 @@ TEST_CASE("you walk around a Blender room, open a door and shoot a target") {
         play.Hold({"Mouse X"}, 10); // to the right
         CHECK(place().rotation.y < before);
     }
+
+    SUBCASE("while an enemy walks from left to right") {
+        Playthrough play(module);
+        World& world = play.world;
+        AddPrefab(world, Asset("models/hall.glb"));
+        const Entity path = world.CreateEntity("Path");
+        for (const float x : {3.0f, -3.0f}) {
+            world.Get<Transform>(world.CreateEntity("Place", path)).position = {x, 0, -4};
+        }
+        const Entity enemy = AddPrefab(world, Asset("models/enemy.glb"));
+        world.Get<Transform>(enemy) = {.position = {-3, 0, -4}, .rotation = {0, 90, 0}};
+        world.Add<CharacterController>(enemy);
+        world.Add<Scripts>(enemy).list = {{"Enemy", {{"path", "\"Path\""}}}};
+        const Entity player = world.CreateEntity("Player");
+        world.Get<Transform>(player).position = {0, 1.65f, 0};
+        world.Add<Camera>(player);
+        world.Add<Scripts>(player).list = {{"Gun", {}}};
+        const auto animator = [&]() -> Animator& { return world.Get<Animator>(enemy); };
+        const auto x = [&] { return world.Get<Transform>(enemy).position.x; };
+
+        // Listen for the beginning of every step. Between two of them, it is silent.
+        struct Step {
+            float left, right, x;
+        };
+        std::vector<Step> steps;
+        bool silent = true;
+        play.Frames(1); // it starts to walk
+        for (int i = 0; i < 1000 && animator().animation != "Idle"; ++i) {
+            play.Frames(1);
+            std::vector<float> samples(400);
+            play.speakers.Mix(samples.data(), 200);
+            Step step{0.0f, 0.0f, x()};
+            for (std::size_t n = 0; n < samples.size(); n += 2) {
+                step.left += std::abs(samples[n]);
+                step.right += std::abs(samples[n + 1]);
+            }
+            if (silent && step.left > 0.0f) {
+                steps.push_back(step);
+            }
+            silent = step.left == 0.0f;
+            CHECK(std::abs(world.Get<Transform>(enemy).position.z + 4.0f) < 0.3f);
+        }
+        CHECK(x() > 2.7f);
+        // 6 units with 1.14 units for every two steps.
+        CHECK(steps.size() >= 9);
+        CHECK(steps.size() <= 13);
+        REQUIRE(steps.size() > 2);
+        CHECK(steps.front().left > steps.front().right * 1.5f);
+        CHECK(steps.back().right > steps.back().left * 1.5f);
+
+        // It turns around and comes back.
+        play.Frames(250);
+        CHECK(animator().animation == "Walk");
+        CHECK(x() < 2.0f);
+        CHECK(world.WorldMatrix(enemy).Forward().x < -0.99f);
+
+        // Three shots, and it falls over. After a while it goes on.
+        for (int shot = 0; shot < 3; ++shot) {
+            CHECK(animator().animation == "Walk");
+            const Vec3 way = world.Get<Transform>(enemy).position;
+            world.Get<Transform>(player).rotation = {
+                -5, std::atan2(-way.x, -way.z) / kDegreesToRadians, 0};
+            play.Hold({"Left mouse button"}, 1);
+            play.Hold({}, 11);
+        }
+        CHECK(animator().animation == "Fall");
+        play.Frames(100);
+        CHECK(animator().finished);
+        const float where = x();
+        play.Frames(120);
+        CHECK(x() == where);
+        CHECK(animator().animation == "Idle");
+        play.Frames(150);
+        CHECK(animator().animation == "Walk");
+        CHECK(x() < where - 0.3f);
+    }
     CHECK_MESSAGE(log.text.empty(), log.text); // no script was stopped
     module.Unload();
 }
@@ -553,7 +654,7 @@ TEST_CASE("the sandbox becomes a game that needs no editor") {
     const std::string program = PathText(ProgramIn(result.game));
     auto [code, text] = Run({program, "--check"});
     CHECK_MESSAGE(code == 0, text);
-    CHECK_MESSAGE(text.find("7 scripts, starts with scenes/test_room.scene") != std::string::npos,
+    CHECK_MESSAGE(text.find("8 scripts, starts with scenes/test_room.scene") != std::string::npos,
                   text);
     move(hidden, game.folder);
 

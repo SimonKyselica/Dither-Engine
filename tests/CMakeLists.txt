@@ -15,6 +15,8 @@ add_executable(engine_tests
     main.cpp
     # Lets the tests have scripts of their own, like a game.
     ${PROJECT_SOURCE_DIR}/engine/game/game_entry.cpp
+    animation_tests.cpp
+    audio_tests.cpp
     game_module_tests.cpp
     image_tests.cpp
     import_tests.cpp

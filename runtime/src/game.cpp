@@ -2,6 +2,7 @@
 
 #include "raylib.h"
 
+#include "engine/animation.h"
 #include "engine/basic_shapes.h"
 #include "engine/camera_view.h"
 #include "engine/log.h"
@@ -34,7 +35,8 @@ std::string Game::Start() {
         library_.Load(mesh);
         return renderer_.Triangles(mesh);
     });
-    scripts_.emplace(world_, input_, *physics_, files_.scripts);
+    audio_.emplace(world_, speakers_);
+    scripts_.emplace(world_, input_, *physics_, *audio_, files_.scripts);
     return {};
 }
 
@@ -43,7 +45,12 @@ void Game::Frame(float dt) {
     UpdateInput(dt);
     if (!paused_) {
         scripts_->Update(dt);
+        UpdateAnimations(
+            world_, [this](AssetId mesh) { return library_.FindSkeleton(mesh); }, dt,
+            files_.project.look.AnimationRate());
+        audio_->Update(dt);
     }
+    speakers_.Pause(paused_);
 
     BeginDrawing();
     ClearBackground(BLACK);

@@ -4,8 +4,11 @@ if(ENGINE_STANDALONE)
     set(kind STATIC)
 endif()
 add_library(engine ${kind}
+    src/animation.cpp
     src/asset_id.cpp
     src/asset_library.cpp
+    src/audio/audio.cpp
+    src/audio/speakers.cpp
     src/basic_shapes.cpp
     src/camera_view.cpp
     src/component_types.cpp
@@ -13,6 +16,7 @@ add_library(engine ${kind}
     src/game_module.cpp
     src/image.cpp
     src/import/gltf.cpp
+    src/import/gltf_animation.cpp
     src/import/model.cpp
     src/import/obj.cpp
     src/input.cpp

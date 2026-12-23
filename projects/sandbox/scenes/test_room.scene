@@ -4,7 +4,9 @@
     "skyColor": [0.05, 0.06, 0.09],
     "ambientColor": [0.25, 0.25, 0.3],
     "fogStart": 5.0,
-    "fogEnd": 24.0
+    "fogEnd": 24.0,
+    "music": "sounds/music.ogg",
+    "musicVolume": 0.35
   },
   "entities": [
     {
@@ -172,6 +174,14 @@
               "color": [1.0, 0.3, 0.22],
               "intensity": 2.4,
               "range": 7.0
+            },
+            "Sound": {
+              "file": "sounds/hum.wav",
+              "volume": 0.6,
+              "pitch": 1.0,
+              "range": 8.0,
+              "loop": true,
+              "playing": true
             }
           },
           "scripts": {
@@ -344,6 +354,99 @@
           },
           "scripts": {
             "Target": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "Enemy",
+      "prefab": "models/enemy.glb",
+      "components": {
+        "Transform": {
+          "position": [-2.6, 0.0, -3.6],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "CharacterController": {
+          "height": 1.8,
+          "crouchHeight": 1.0,
+          "radius": 0.3,
+          "stepHeight": 0.35,
+          "steepestSlope": 50.0
+        }
+      },
+      "scripts": {
+        "Enemy": {}
+      }
+    },
+    {
+      "name": "Enemy path",
+      "components": {
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "children": [
+        {
+          "name": "Place 1",
+          "components": {
+            "Transform": {
+              "position": [2.6, 0.0, -3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          }
+        },
+        {
+          "name": "Place 2",
+          "components": {
+            "Transform": {
+              "position": [3.1, 0.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          }
+        },
+        {
+          "name": "Place 3",
+          "components": {
+            "Transform": {
+              "position": [2.6, 0.0, 3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          }
+        },
+        {
+          "name": "Place 4",
+          "components": {
+            "Transform": {
+              "position": [-2.6, 0.0, 3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          }
+        },
+        {
+          "name": "Place 5",
+          "components": {
+            "Transform": {
+              "position": [-3.1, 0.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          }
+        },
+        {
+          "name": "Place 6",
+          "components": {
+            "Transform": {
+              "position": [-2.6, 0.0, -3.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
           }
         }
       ]

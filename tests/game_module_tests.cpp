@@ -25,7 +25,9 @@ void AddMover(World& world) {
 void Play(const GameModule& module, World& world, int updates) {
     Input input;
     Physics physics(world);
-    ScriptRunner scripts(world, input, physics, module.Scripts());
+    Speakers speakers([](AssetId) { return std::nullopt; });
+    Audio audio(world, speakers);
+    ScriptRunner scripts(world, input, physics, audio, module.Scripts());
     for (int i = 0; i < updates; ++i) {
         scripts.Update(1.0f / 60.0f);
     }

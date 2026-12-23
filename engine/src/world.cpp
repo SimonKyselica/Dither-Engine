@@ -143,7 +143,9 @@ Entity World::Parent(Entity entity) const {
 }
 
 const std::vector<Entity>& World::Children(Entity entity) const {
-    return registry_.get<Family>(entity).children;
+    // Scripts often ask for the children of something that Find did not find.
+    static const std::vector<Entity> kNone;
+    return IsValid(entity) ? registry_.get<Family>(entity).children : kNone;
 }
 
 Matrix4 World::WorldMatrix(Entity entity) const {

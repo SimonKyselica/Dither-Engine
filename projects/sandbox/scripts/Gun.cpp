@@ -29,6 +29,7 @@ private:
         if (Light* light = TryGet<Light>()) {
             light->intensity = flash;
         }
+        PlaySound("sounds/shot.wav", {.volume = 0.7f});
         // The shot starts inside the player, so that one must be ignored.
         const Entity player = world().Parent(entity());
         const Matrix4 view = world().WorldMatrix(entity());

@@ -1,9 +1,14 @@
 #include "fields.h"
 
+#include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 #include "imgui.h"
 #include "imgui_stdlib.h"
+
+#include "engine/animation.h"
+#include "engine/files.h"
 
 #include "drag_and_drop.h"
 
@@ -13,12 +18,17 @@ namespace {
 
 constexpr ImVec4 kChangedColor{1.0f, 0.75f, 0.35f, 1.0f};
 
-bool IsUsable(const Renderer& renderer, AssetId id, FieldKind kind) {
+bool IsUsable(const Editor& editor, AssetId id, FieldKind kind) {
+    const Renderer& renderer = editor.renderer;
     switch (kind) {
     case FieldKind::Mesh:
         return renderer.HasMesh(id);
     case FieldKind::Material:
         return renderer.FindMaterial(id) || renderer.HasTexture(id);
+    case FieldKind::Sound: {
+        const auto& sounds = editor.library.Files(FileKind::Sound);
+        return std::find(sounds.begin(), sounds.end(), id) != sounds.end();
+    }
     default:
         return renderer.HasTexture(id);
     }
@@ -35,13 +45,22 @@ bool DrawChoices(const std::vector<AssetId>& choices, AssetId& value) {
     return changed;
 }
 
-// A list of meshes, materials or pictures. Files can also be dropped on it.
+// The files of these kinds can be dropped on a field.
+std::initializer_list<FileKind> FilesFor(FieldKind kind) {
+    static constexpr std::initializer_list<FileKind> kLooks = {FileKind::Material,
+                                                               FileKind::Picture};
+    static constexpr std::initializer_list<FileKind> kPictures = {FileKind::Picture};
+    static constexpr std::initializer_list<FileKind> kSounds = {FileKind::Sound};
+    return kind == FieldKind::Material ? kLooks : kind == FieldKind::Sound ? kSounds : kPictures;
+}
+
+// A list of meshes, materials, pictures or sounds. Files can also be dropped on it.
 bool DrawAssetField(Editor& editor, const char* label, AssetId& value, FieldKind kind) {
     const char* none = kind == FieldKind::Material ? "From the model" : "None";
     std::string current = value == AssetId::None ? none : AssetName(value);
     if (value != AssetId::None) {
         editor.library.Load(value);
-        if (!IsUsable(editor.renderer, value, kind)) {
+        if (!IsUsable(editor, value, kind)) {
             current += " (missing)";
         }
     }
@@ -51,18 +70,17 @@ bool DrawAssetField(Editor& editor, const char* label, AssetId& value, FieldKind
             value = AssetId::None;
             changed = true;
         }
-        if (kind == FieldKind::Material) {
-            changed |= DrawChoices(editor.library.Files(FileKind::Material), value);
-        }
         if (kind != FieldKind::Mesh) {
-            changed |= DrawChoices(editor.library.Files(FileKind::Picture), value);
+            for (const FileKind files : FilesFor(kind)) {
+                changed |= DrawChoices(editor.library.Files(files), value);
+            }
         }
         // Everything that is not a file of its own, such as the parts of a model.
         std::vector<AssetId> parts;
         for (std::size_t i = 1; i < AssetIdLimit(); ++i) {
             const auto id = static_cast<AssetId>(i);
             if (KindOfFile(AssetName(id)) == FileKind::Other &&
-                IsUsable(editor.renderer, id, kind)) {
+                IsUsable(editor, id, kind)) {
                 parts.push_back(id);
             }
         }
@@ -71,15 +89,39 @@ bool DrawAssetField(Editor& editor, const char* label, AssetId& value, FieldKind
     }
     if (kind != FieldKind::Mesh && ImGui::BeginDragDropTarget()) {
         bool dropped = false;
-        const AssetId file =
-            kind == FieldKind::Material
-                ? AcceptFile({FileKind::Material, FileKind::Picture}, dropped)
-                : AcceptFile({FileKind::Picture}, dropped);
+        const AssetId file = AcceptFile(FilesFor(kind), dropped);
         if (dropped) {
             value = file;
             changed = true;
         }
         ImGui::EndDragDropTarget();
+    }
+    return changed;
+}
+
+// A list of the animations that the model of the selected object has.
+bool DrawAnimationField(Editor& editor, const char* label, std::string& value) {
+    const Skeleton* skeleton = SkeletonOf(editor.world, editor.selected, [&editor](AssetId mesh) {
+        return editor.library.FindSkeleton(mesh);
+    });
+    std::string current = value.empty() ? "None" : value;
+    if (!value.empty() && !(skeleton && skeleton->Find(value))) {
+        current += " (missing)";
+    }
+    bool changed = false;
+    if (ImGui::BeginCombo(label, current.c_str())) {
+        if (ImGui::Selectable("None", value.empty())) {
+            value.clear();
+            changed = true;
+        }
+        for (std::size_t i = 0; skeleton && i < skeleton->animations.size(); ++i) {
+            const std::string& name = skeleton->animations[i].name;
+            if (ImGui::Selectable(name.c_str(), name == value)) {
+                value = name;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
     }
     return changed;
 }
@@ -120,9 +162,12 @@ bool DrawValue(Editor& editor, const Field& field, FieldValue& value) {
         }
         return changed;
     }
+    case FieldKind::Animation:
+        return DrawAnimationField(editor, label.c_str(), std::get<std::string>(value));
     case FieldKind::Mesh:
     case FieldKind::Material:
     case FieldKind::Texture:
+    case FieldKind::Sound:
         return DrawAssetField(editor, label.c_str(), std::get<AssetId>(value), field.kind);
     }
     return false;

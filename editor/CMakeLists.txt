@@ -27,7 +27,8 @@ add_library(editor_ui STATIC
     src/project_panel.cpp
     src/projects.cpp
     src/scene_overlay.cpp
-    src/scene_panel.cpp)
+    src/scene_panel.cpp
+    src/sounds.cpp)
 target_include_directories(editor_ui PUBLIC src)
 target_link_libraries(editor_ui PUBLIC engine imgui raylib)
 engine_configure_target(editor_ui)

@@ -136,6 +136,29 @@ std::vector<ComponentType> DescribeAll() {
             Describe("steepestSlope", FieldKind::Float, &CharacterController::steepestSlope,
                      {.dragSpeed = 0.2f, .minimum = 0.0f, .maximum = 89.0f}),
         }));
+
+    types.push_back(DescribeComponent<Animator>(
+        "Animator", {
+                        Describe("animation", FieldKind::Animation, &Animator::animation),
+                        Describe("loop", FieldKind::Bool, &Animator::loop),
+                        Describe("speed", FieldKind::Float, &Animator::speed,
+                                 {.dragSpeed = 0.01f, .minimum = 0.0f, .maximum = 100.0f}),
+                        Describe("blendTime", FieldKind::Float, &Animator::blendTime,
+                                 {.dragSpeed = 0.01f, .minimum = 0.0f, .maximum = 10.0f}),
+                    }));
+
+    types.push_back(DescribeComponent<Sound>(
+        "Sound", {
+                     Describe("file", FieldKind::Sound, &Sound::file),
+                     Describe("volume", FieldKind::Float, &Sound::volume,
+                              {.dragSpeed = 0.01f, .minimum = 0.0f, .maximum = 10.0f}),
+                     Describe("pitch", FieldKind::Float, &Sound::pitch,
+                              {.dragSpeed = 0.01f, .minimum = 0.01f, .maximum = 100.0f}),
+                     Describe("range", FieldKind::Float, &Sound::range,
+                              {.minimum = 0.01f, .maximum = 1000.0f}),
+                     Describe("loop", FieldKind::Bool, &Sound::loop),
+                     Describe("playing", FieldKind::Bool, &Sound::playing),
+                 }));
     return types;
 }
 
@@ -161,6 +184,9 @@ const std::vector<Field>& EnvironmentFields() {
                  {.dragSpeed = 0.1f, .minimum = 0.0f, .maximum = 1000.0f}),
         Describe("fogEnd", FieldKind::Float, &Environment::fogEnd,
                  {.dragSpeed = 0.1f, .minimum = 0.0f, .maximum = 1000.0f}),
+        Describe("music", FieldKind::Sound, &Environment::music),
+        Describe("musicVolume", FieldKind::Float, &Environment::musicVolume,
+                 {.dragSpeed = 0.01f, .minimum = 0.0f, .maximum = 10.0f}),
     };
     return fields;
 }
@@ -184,6 +210,7 @@ const std::vector<Field>& ModelSettingsFields() {
     static const std::vector<Field> fields = {
         Describe("scale", FieldKind::Float, &ModelSettings::scale,
                  {.dragSpeed = 0.01f, .minimum = 0.0001f, .maximum = 10000.0f}),
+        Describe("turn", FieldKind::Float, &ModelSettings::turn, {.dragSpeed = 1.0f}),
         Describe("longestEdge", FieldKind::Float, &ModelSettings::longestEdge,
                  {.minimum = 0.0f, .maximum = 1000.0f}),
         Describe("solid", FieldKind::Bool, &ModelSettings::solid),
@@ -213,6 +240,9 @@ const std::vector<Field>& LookFields() {
                  {.minimum = 2, .maximum = 256}),
         Describe("lighting", FieldKind::Bool, &RenderSettings::lighting),
         Describe("fog", FieldKind::Bool, &RenderSettings::fog),
+        Describe("choppyAnimation", FieldKind::Bool, &RenderSettings::choppyAnimation),
+        Describe("posesPerSecond", FieldKind::Integer, &RenderSettings::posesPerSecond,
+                 {.minimum = 1, .maximum = 60}),
     };
     return fields;
 }

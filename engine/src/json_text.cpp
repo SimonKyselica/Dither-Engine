@@ -80,6 +80,7 @@ std::optional<FieldValue> ValueFromJson(const Json& json, const Field& field) {
                    : std::nullopt;
     }
     case FieldKind::Text:
+    case FieldKind::Animation:
         return json.is_string() ? std::optional<FieldValue>(json.get<std::string>())
                                 : std::nullopt;
     case FieldKind::Vector:
@@ -103,6 +104,7 @@ std::optional<FieldValue> ValueFromJson(const Json& json, const Field& field) {
     case FieldKind::Mesh:
     case FieldKind::Material:
     case FieldKind::Texture:
+    case FieldKind::Sound:
         return json.is_string() ? std::optional<FieldValue>(Asset(json.get<std::string>()))
                                 : std::nullopt;
     }
@@ -118,6 +120,7 @@ Json ValueToJson(const FieldValue& value, const Field& field) {
     case FieldKind::Integer:
         return std::get<int>(value);
     case FieldKind::Text:
+    case FieldKind::Animation:
         return std::get<std::string>(value);
     case FieldKind::Vector:
     case FieldKind::Color: {
@@ -130,6 +133,7 @@ Json ValueToJson(const FieldValue& value, const Field& field) {
     case FieldKind::Mesh:
     case FieldKind::Material:
     case FieldKind::Texture:
+    case FieldKind::Sound:
         return AssetName(std::get<AssetId>(value));
     }
     return nullptr;

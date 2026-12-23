@@ -13,7 +13,7 @@ namespace engine {
 // Increase this when World, Script, a component or anything else that game code
 // uses changes shape. The editor then refuses game libraries built against the old
 // version instead of crashing.
-inline constexpr int kGameApiVersion = 7;
+inline constexpr int kGameApiVersion = 8;
 
 // On Windows, std::string and std::vector have another shape in Debug builds, so
 // the game must be built in the same way as the editor.

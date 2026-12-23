@@ -163,7 +163,9 @@ TEST_CASE("the door from the plan opens at the speed from the Inspector") {
     const Entity handle = world.CreateEntity("Handle", door);
     Input input;
     Physics physics(world);
-    ScriptRunner scripts(world, input, physics, Types());
+    Speakers speakers([](AssetId) { return std::nullopt; });
+    Audio audio(world, speakers);
+    ScriptRunner scripts(world, input, physics, audio, Types());
 
     scripts.Update(1.0f);
     CHECK(world.Get<Transform>(door).rotation.y == 0.0f);
@@ -245,7 +247,9 @@ TEST_CASE("scripts start once, in the order of the Hierarchy") {
     Input input;
     {
         Physics physics(world);
-        ScriptRunner scripts(world, input, physics, Types());
+        Speakers speakers([](AssetId) { return std::nullopt; });
+        Audio audio(world, speakers);
+        ScriptRunner scripts(world, input, physics, audio, Types());
         scripts.Update(0.1f);
         CHECK(events == std::vector<std::string>{"start a", "start b", "start c", "update a",
                                                  "update b", "update c"});
@@ -280,7 +284,9 @@ TEST_CASE("scripts can add and destroy entities while they run") {
     events.clear();
     Input input;
     Physics physics(world);
-    ScriptRunner scripts(world, input, physics, Types());
+    Speakers speakers([](AssetId) { return std::nullopt; });
+    Audio audio(world, speakers);
+    ScriptRunner scripts(world, input, physics, audio, Types());
     scripts.Update(0.1f);
     CHECK(world.Find("Spawner") == kNoEntity);
     CHECK(events == std::vector<std::string>{"start other", "update other"});
@@ -298,7 +304,9 @@ TEST_CASE("scripts find each other and interact") {
     AddScript(world, door, "Door");
     Input input;
     Physics physics(world);
-    ScriptRunner scripts(world, input, physics, Types());
+    Speakers speakers([](AssetId) { return std::nullopt; });
+    Audio audio(world, speakers);
+    ScriptRunner scripts(world, input, physics, audio, Types());
     scripts.Update(0.05f);
     CHECK(world.Get<Transform>(door).rotation.y == doctest::Approx(50.0f));
 }
@@ -353,7 +361,9 @@ TEST_CASE("scripts shoot, and hear about damage and triggers") {
     events.clear();
     Input input;
     Physics physics(world);
-    ScriptRunner scripts(world, input, physics, Types());
+    Speakers speakers([](AssetId) { return std::nullopt; });
+    Audio audio(world, speakers);
+    ScriptRunner scripts(world, input, physics, audio, Types());
     scripts.Update(0.01f);
     CHECK(events == std::vector<std::string>{"damage 3 from Shooter", "Zone: Visitor enters ",
                                              "Visitor: Zone enters "});
@@ -382,7 +392,9 @@ TEST_CASE("a mistake in a script stops only that script") {
     const LogCatcher log;
     Input input;
     Physics physics(world);
-    ScriptRunner scripts(world, input, physics, Types());
+    Speakers speakers([](AssetId) { return std::nullopt; });
+    Audio audio(world, speakers);
+    ScriptRunner scripts(world, input, physics, audio, Types());
     scripts.Update(0.1f);
     scripts.Update(0.1f);
     CHECK(events == std::vector<std::string>{"start fine", "broken", "update fine", "update fine"});

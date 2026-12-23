@@ -114,6 +114,9 @@ int Play(const GameFiles& files, std::string problem, const std::string& picture
     }
     if (problem.empty()) {
         Game game(files);
+        if (picture.empty()) {
+            game.OpenSpeakers();
+        }
         problem = game.Start();
         for (int frame = 1; problem.empty() && !WindowShouldClose() && !game.WantsToQuit();
              ++frame) {

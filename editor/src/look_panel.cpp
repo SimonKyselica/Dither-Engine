@@ -77,6 +77,7 @@ void SetAllEffects(RenderSettings& settings, bool enabled) {
     settings.smallTextures = enabled;
     settings.lighting = enabled;
     settings.fog = enabled;
+    settings.choppyAnimation = enabled;
 }
 
 void DrawLookPanel(RenderSettings& settings) {
@@ -119,6 +120,10 @@ void DrawLookPanel(RenderSettings& settings) {
            "Fades distant things into the sky color and does not draw what is beyond. "
            "The Environment panel sets the distances.",
            NoDetails);
+    Effect("Choppy animation", settings.choppyAnimation,
+           "Characters change their pose only a few times per second, while everything else "
+           "stays smooth.",
+           [&] { ImGui::SliderInt("Per second", &settings.posesPerSecond, 5, 30); });
 
     ImGui::PopItemWidth();
     ImGui::End();

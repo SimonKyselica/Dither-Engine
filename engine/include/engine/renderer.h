@@ -101,6 +101,10 @@ public:
     // Returns nothing for a mesh that is not loaded.
     ENGINE_API std::optional<Bounds> MeshBounds(AssetId id) const;
 
+    // The same for the mesh of an entity, in the pose that its Animator gives it now.
+    // Returns nothing if the entity has no mesh.
+    ENGINE_API std::optional<Bounds> BoundsNow(World& world, Entity entity) const;
+
     // The three corners of every triangle, one after the other. Empty for a mesh that
     // is not loaded. Physics uses this.
     ENGINE_API std::vector<Vec3> Triangles(AssetId id) const;

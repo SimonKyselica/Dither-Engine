@@ -10,6 +10,7 @@
 
 #include "engine/asset_id.h"
 #include "engine/math.h"
+#include "engine/pose.h"
 
 namespace engine {
 
@@ -107,6 +108,63 @@ struct CharacterController {
     bool onGround = false;
 };
 
+// Plays the animations of a model from Blender: of the object that it is on, or of
+// those below it. To change to another animation, simply give it another name:
+//
+//   TryGet<Animator>()->animation = "Walk";
+struct Animator {
+    std::string animation; // the name from Blender; empty means standing still
+    bool loop = true;      // starts again at the end
+    float speed = 1.0f;    // 2 is twice as fast, and 0 stops it
+    float blendTime = 0.2f; // seconds to move over from one animation to the next
+
+    // --- For scripts. These are not saved.
+
+    float time = 0.0f;     // seconds since the beginning of the animation
+    float length = 0.0f;   // of the whole animation
+    bool finished = false; // reached the end, without `loop`
+
+    // Changes to an animation. You can call this in every frame, because it does nothing
+    // if that is the current one already, even if it has finished.
+    void Play(const std::string& name, bool repeat = true) {
+        if (name != animation) {
+            Restart(name, repeat);
+        }
+        loop = repeat;
+    }
+
+    // Always starts from the beginning, for example for one attack after another:
+    // Restart("Attack", false)
+    void Restart(const std::string& name, bool repeat = true) {
+        animation = name;
+        loop = repeat;
+        time = state.previousTime = 0.0f;
+        finished = false;
+        state.started = true;
+    }
+
+    // Whether the animation came past this moment since the last frame. With this, a
+    // footstep sounds exactly when the foot touches the floor.
+    bool Passed(float moment) const {
+        const float before = state.previousTime;
+        return time >= before ? before <= moment && moment < time
+                              : before <= moment || moment < time; // it started again
+    }
+
+    AnimatorState state; // only for the engine
+};
+
+// Makes an object sound, such as a lamp that hums or a radio. Scripts play short sounds
+// with PlaySound instead.
+struct Sound {
+    AssetId file = AssetId::None;
+    float volume = 1.0f;
+    float pitch = 1.0f;  // 2 is twice as high, and twice as fast
+    float range = 10.0f; // the sound fades to nothing here
+    bool loop = true;    // starts again at the end
+    bool playing = true; // from the beginning; scripts can switch it off and on
+};
+
 // Connects an entity with the prefab or model it was copied from. The engine
 // looks after this one by itself; see prefab.h.
 struct PrefabLink {
@@ -140,7 +198,7 @@ struct Scripts {
 
 using AllComponents =
     std::tuple<Name, Transform, MeshRenderer, Light, Camera, Collider, RigidBody,
-               CharacterController, PrefabLink, Scripts>;
+               CharacterController, Animator, Sound, PrefabLink, Scripts>;
 
 namespace detail {
 template <typename T, typename List>

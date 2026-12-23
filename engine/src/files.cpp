@@ -21,7 +21,8 @@ FileKind KindOfFile(std::string_view name) {
         {".bmp", FileKind::Picture},       {".material", FileKind::Material},
         {".glb", FileKind::Model},         {".gltf", FileKind::Model},
         {".obj", FileKind::Model},         {".prefab", FileKind::Prefab},
-        {".scene", FileKind::Scene},
+        {".scene", FileKind::Scene},       {".wav", FileKind::Sound},
+        {".ogg", FileKind::Sound},         {".mp3", FileKind::Sound},
     };
     std::string lower(name);
     std::transform(lower.begin(), lower.end(), lower.begin(),

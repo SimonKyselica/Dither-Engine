@@ -3,14 +3,18 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <string>
+#include <vector>
 
+#include "engine/animation.h"
 #include "engine/asset_library.h"
 #include "engine/component_types.h"
+#include "engine/files.h"
 #include "engine/log.h"
 #include "engine/scene_file.h"
 
@@ -117,6 +121,56 @@ TEST_CASE("a new export from Blender updates the scene") {
     project.Copy("room.glb", "models/room.glb");
     CHECK(project.Update());
     CHECK(world.Get<Transform>(world.Find("Wall")).position == Vec3{0, 5, 0});
+}
+
+TEST_CASE("a new export can have other bones and animations") {
+    Project project;
+    World& world = project.world;
+    const auto update = [&](float dt) {
+        UpdateAnimations(
+            world, [&](AssetId mesh) { return project.library.FindSkeleton(mesh); }, dt);
+    };
+    project.Copy("crane.glb", "models/thing.glb");
+    const Entity thing = AddPrefab(world, Asset("models/thing.glb"));
+    REQUIRE(thing != kNoEntity);
+    CHECK(project.library.InfoAbout(Asset("models/thing.glb"))->animations.size() == 2);
+    update(0.1f);
+    const std::size_t joints = world.Get<Animator>(thing).state.joints.size();
+    CHECK(joints > 0);
+    project.Draw();
+
+    // This one is all different. The entity in the scene has another number afterwards.
+    project.Copy("gate.glb", "models/thing.glb");
+    CHECK(project.Update());
+    project.Draw(); // before the bones have been updated
+    update(0.1f);
+    project.Draw();
+    CHECK(project.library.InfoAbout(Asset("models/thing.glb"))->animations.size() == 1);
+
+    project.Copy("one.glb", "models/thing.glb"); // nothing moves any more
+    CHECK(project.Update());
+    update(0.1f);
+    project.Draw();
+    CHECK(project.library.FindSkeleton(Asset("models/thing.glb#Handle mesh")) == nullptr);
+}
+
+TEST_CASE("sounds are read from the project and noticed when they change") {
+    Project project;
+    const AssetId step = Asset("sounds/step.wav");
+    CHECK_FALSE(project.library.ReadSound(step));
+    project.Write("sounds/step.wav", "one");
+    CHECK(project.library.ReadSound(step) == "one");
+    project.library.FindChanges();
+    project.library.FindChanges();
+    project.library.Reload();
+    project.Write("sounds/step.wav", "two!");
+    project.library.FindChanges();
+    REQUIRE(project.library.FindChanges());
+    const std::vector<AssetId> changed = project.library.Reload();
+    CHECK(std::find(changed.begin(), changed.end(), step) != changed.end());
+    CHECK(project.library.ReadSound(step) == "two!");
+    const auto& sounds = project.library.Files(FileKind::Sound);
+    CHECK(std::vector<AssetId>(sounds.begin(), sounds.end()) == std::vector{step});
 }
 
 TEST_CASE("a file that is still being written is left alone") {

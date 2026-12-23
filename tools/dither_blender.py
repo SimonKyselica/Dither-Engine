@@ -7,7 +7,7 @@
 bl_info = {
     "name": "Dither Engine export",
     "author": "Dither Engine",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 2, 0),
     "location": "Properties > Scene > Dither Engine",
     "description": "Exports a .glb for the Dither Engine editor whenever you save",
@@ -32,8 +32,10 @@ def export(context):
         use_active_scene=True,
         export_apply=True,  # modifiers
         export_vertex_color="ACTIVE",
-        export_animations=False,
-        export_skins=False,
+        export_skins=True,
+        export_animations=True,
+        export_animation_mode="ACTIONS",  # the active one, and all in NLA tracks
+        export_def_bones=True,  # without the helpers of a rig
         export_morph=False,
         export_cameras=False,
         export_lights=False,

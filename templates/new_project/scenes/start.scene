@@ -4,7 +4,9 @@
     "skyColor": [0.32, 0.36, 0.45],
     "ambientColor": [0.35, 0.35, 0.4],
     "fogStart": 6.0,
-    "fogEnd": 20.0
+    "fogEnd": 20.0,
+    "music": "",
+    "musicVolume": 0.5
   },
   "entities": [
     {

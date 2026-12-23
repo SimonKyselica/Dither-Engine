@@ -15,6 +15,7 @@
 #include "assets.h"
 #include "drag_and_drop.h"
 #include "objects.h"
+#include "sounds.h"
 
 namespace fs = std::filesystem;
 
@@ -60,6 +61,8 @@ const char* HintFor(FileKind kind) {
     case FileKind::Material:
     case FileKind::Picture:
         return "Drag it onto an object in the Scene";
+    case FileKind::Sound:
+        return "Double-click to listen, or drag it into the Scene";
     case FileKind::Other:
         break;
     }
@@ -71,6 +74,8 @@ void OpenFile(Editor& editor, const fs::path& path, AssetId file, FileKind kind)
         AskToSaveBefore(editor, [path](Editor& e) { OpenScene(e, path); });
     } else if (kind == FileKind::Model || kind == FileKind::Prefab) {
         AddToScene(editor, file);
+    } else if (kind == FileKind::Sound) {
+        Listen(editor, file);
     } else if (kind != FileKind::Material) {
         OpenInOwnProgram(path);
     }
@@ -90,7 +95,7 @@ void DrawFile(Editor& editor, const fs::path& path, const std::string& name) {
     }
     DragFile(file);
     if (ImGui::BeginPopupContextItem()) {
-        if ((kind == FileKind::Model || kind == FileKind::Prefab) &&
+        if ((kind == FileKind::Model || kind == FileKind::Prefab || kind == FileKind::Sound) &&
             ImGui::MenuItem("Add to the scene")) {
             AddToScene(editor, file);
         }

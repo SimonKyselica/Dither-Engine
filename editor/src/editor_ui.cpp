@@ -6,6 +6,8 @@
 #include "imgui_internal.h" // DockBuilder, used for the default panel layout
 #include "ImGuizmo.h"
 
+#include "engine/animation.h"
+
 #include "assets.h"
 #include "console_panel.h"
 #include "hierarchy_panel.h"
@@ -16,6 +18,8 @@
 #include "project_panel.h"
 #include "projects.h"
 #include "scene_panel.h"
+
+using namespace engine;
 
 namespace {
 
@@ -83,6 +87,14 @@ void UpdateGame(Editor& editor, float dt) {
     editor.gameInput.Update(editor.input, editor.readControl, editor.playing, editor.gamePanel, dt);
     if (editor.playing) {
         editor.scripts->Update(dt);
+    }
+    UpdateAnimations(
+        editor.world, [&editor](AssetId mesh) { return editor.library.FindSkeleton(mesh); },
+        editor.playing || editor.animateScene ? dt : 0.0f, editor.project.look.AnimationRate());
+    if (editor.playing) {
+        editor.audio->Update(dt);
+    } else {
+        editor.speakers.Update(dt);
     }
 }
 

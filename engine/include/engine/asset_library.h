@@ -2,8 +2,11 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
+#include "engine/animation.h"
 #include "engine/api.h"
 #include "engine/asset_id.h"
 #include "engine/files.h"
@@ -13,7 +16,7 @@
 
 namespace engine {
 
-// Loads the files of a project: pictures, materials, models and prefabs. An asset
+// Loads the files of a project: pictures, materials, models, prefabs and sounds. An asset
 // has the name of its file inside the project, such as "textures/brick.png".
 //
 // Files are read when something needs them for the first time. When a file
@@ -48,6 +51,14 @@ public:
     // Works for prefabs and models.
     ENGINE_API World* FindPrefab(AssetId prefab) override;
 
+    // The bones and animations of the model that a mesh belongs to, or nullptr if
+    // nothing in it moves.
+    ENGINE_API const Skeleton* FindSkeleton(AssetId mesh);
+
+    // The contents of a sound file, or nothing if it does not exist. Speakers keep what
+    // they need of it, so tell them to forget a sound that has changed.
+    ENGINE_API std::optional<std::string> ReadSound(AssetId file);
+
     // The contents of a model, or nullptr if it cannot be read. Only the shapes
     // and pictures are missing, because the renderer has them.
     struct ModelInfo {
@@ -56,6 +67,11 @@ public:
         int triangles = 0;
         int materials = 0;
         int pictures = 0;
+        struct AnimationInfo {
+            std::string name;
+            float length = 0.0f; // seconds
+        };
+        std::vector<AnimationInfo> animations;
     };
     ENGINE_API const ModelInfo* InfoAbout(AssetId model);
 

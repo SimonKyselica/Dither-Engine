@@ -2,7 +2,7 @@
 
 Written 22 December 2026.
 
-**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3 to 7 are built and work on the Mac. On Windows, automatic tests check the scripts, the physics and the export, but the editor and an exported game still have to be tried there by a person.
+**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3 to 8 are built and work on the Mac. On Windows, automatic tests check the scripts, the physics, the animations, the sound and the export, but the editor and an exported game still have to be tried there by a person.
 
 ## Goal
 
@@ -25,7 +25,7 @@ It is for your own games first. Learning how engines work is part of the point, 
 
 | Job | Choice | Why |
 |---|---|---|
-| Window, input, drawing, audio | raylib 6.0 | Simple C API; 6.0 redesigned skeletal animation and can blend two animations |
+| Window, input, drawing, audio | raylib 6.0 | Simple C API. Moving bones and mixing sounds is our own code, so tests of them need neither a graphics card nor speakers |
 | Editor UI | Dear ImGui 1.92.7 (docking version) with rlImGui | The usual choice for engine tools; gives Unity-style dockable panels |
 | ECS | EnTT 4.0 | Fast, well tested, needs C++20 |
 | Physics | Jolt 5.7 | Solid character controller, raycasts and triggers |
