@@ -246,6 +246,50 @@ TEST_CASE("stairs and slopes do not slow a character down") {
     }
 }
 
+TEST_CASE("nobody trips on stairs from Blender, wherever they start") {
+    // The edges of a mesh are harder than those of a Box. Whether something goes wrong
+    // depends on tiny differences, which are not the same on every processor.
+    MeshData mesh;
+    for (int i = 0; i < 5; ++i) {
+        const float height = 1.25f - 0.25f * static_cast<float>(i);
+        AddBox(mesh, {0, height / 2, 0.3f * static_cast<float>(i) + 0.15f}, {1.8f, height, 0.3f},
+               1.5f, 1.0f);
+    }
+    AddBox(mesh, {0, 0.75f, -1.75f}, {1.8f, 1.5f, 3.5f}, 1.5f, 1.0f);
+    meshes[Asset("test/stairs")] = mesh;
+
+    for (const float fps : {30.0f, 50.0f, 60.0f, 144.0f}) {
+        for (const float speed : {2.5f, 5.0f}) {
+            CAPTURE(fps);
+            CAPTURE(speed);
+            float mostLost = 0.0f; // seconds
+            float highestHop = 0.0f;
+            for (int start = 0; start < 40; ++start) {
+                Level level;
+                const Entity stairs = level.world.CreateEntity("Stairs");
+                level.world.Add(stairs, MeshRenderer{.mesh = Asset("test/stairs")});
+                level.world.Add<Collider>(stairs);
+                const float from = 2.2f + 0.0025f * static_cast<float>(start);
+                const Entity player = level.AddPlayer({0, 0, from});
+                Physics physics(level.world, ReadMesh);
+                level.Walk(physics, player, {}, 0.1f, fps);
+                const int frames = static_cast<int>(3.5f / speed * fps);
+                float top = 0.0f;
+                for (int i = 0; i < frames; ++i) {
+                    level.Walk(physics, player, {0, 0, -speed}, 1.0f / fps, fps);
+                    top = std::max(top, level.PlaceOf(player).y);
+                    highestHop = std::max(highestHop, top - level.PlaceOf(player).y);
+                }
+                CHECK(level.PlaceOf(player).y == doctest::Approx(1.5f).epsilon(0.02));
+                const float walked = from - level.PlaceOf(player).z;
+                mostLost = std::max(mostLost, static_cast<float>(frames) / fps - walked / speed);
+            }
+            CHECK(mostLost < 0.06f);
+            CHECK(highestHop < 0.12f);
+        }
+    }
+}
+
 TEST_CASE("slopes can be walked on unless they are too steep") {
     Level level;
     level.AddBox("Hill", {0, 0, -5}, {4, 0.2f, 12}, {30, 0, 0});

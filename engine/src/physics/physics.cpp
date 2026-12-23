@@ -183,25 +183,36 @@ bool SameSettings(const CharacterController& a, const CharacterController& b) {
 
 // How fast a character must go up, or down, to follow the ground at full speed.
 // Without this, slopes and the edges of steps would slow it down.
-float ClimbingSpeed(const JPH::CharacterVirtual& body, JPH::Vec3 velocity, float stepHeight) {
+float ClimbingSpeed(const JPH::CharacterVirtual& body, JPH::Vec3 velocity) {
     std::optional<float> speed;
     for (const JPH::CharacterContact& contact : body.GetActiveContacts()) {
         // At the edge of a step the surface is flat, but the round bottom of the
         // character touches it at an angle. That angle holds it back.
         const JPH::Vec3 normal = contact.mContactNormal;
-        const auto height = static_cast<float>(contact.mPosition.GetY() - body.GetPosition().GetY());
-        if (!contact.mHadCollision || contact.mWasDiscarded || normal.GetY() < 0.1f ||
-            height > stepHeight) {
-            continue;
-        }
-        if (!body.IsSlopeTooSteep(contact.mSurfaceNormal)) {
+        if (contact.mHadCollision && !contact.mWasDiscarded && !body.IsSlopeTooSteep(normal) &&
+            !body.IsSlopeTooSteep(contact.mSurfaceNormal)) {
             const float needed = -velocity.Dot(normal) / normal.GetY();
             speed = std::max(speed.value_or(needed), needed);
-        } else if (velocity.Dot(normal) < 0.0f) {
-            return 0.0f; // the front of a step, which Jolt climbs by itself
         }
     }
     return speed.value_or(0.0f);
+}
+
+// How high the step is that a character bumps into, or 0. Jolt climbs steps by
+// itself, but it does not recognise all edges of a mesh. This can also be the foot of
+// a steep slope, so look afterwards whether there is ground to stand on.
+float StepInTheWay(const JPH::CharacterVirtual& body, JPH::Vec3 velocity, float stepHeight) {
+    float highest = 0.0f;
+    for (const JPH::CharacterContact& contact : body.GetActiveContacts()) {
+        const JPH::Vec3 normal = contact.mContactNormal;
+        const auto height =
+            static_cast<float>(contact.mPosition.GetY() - body.GetPosition().GetY());
+        if (contact.mHadCollision && !contact.mWasDiscarded && velocity.Dot(normal) < 0.0f &&
+            body.IsSlopeTooSteep(normal) && normal.GetY() > 0.05f && height <= stepHeight) {
+            highest = std::max(highest, height);
+        }
+    }
+    return highest;
 }
 
 } // namespace
@@ -221,7 +232,7 @@ struct Physics::Impl {
     void WakeAround(const JPH::BodyID& body);
     void Remove(Walker& walker) { walker.body = nullptr; }
     void Remove(Solid& solid) { Remove(solid.body); }
-    void Remove(Falling& falling) { Remove(falling.body); }
+    void Remove(Falling& record) { Remove(record.body); }
 
     void Walk(Entity entity, CharacterController& controller, Walker& walker, float dt);
     void WriteBack(Entity entity, Falling& falling);
@@ -597,8 +608,8 @@ void Physics::Impl::Walk(Entity entity, CharacterController& controller, Walker&
     } else if (!jumps) {
         velocity.SetY(0.0f); // otherwise it would slowly slide down every slope
     }
-    const float climbing =
-        stands && !jumps ? ClimbingSpeed(body, velocity, controller.stepHeight) : 0.0f;
+    const bool walks = stands && !jumps;
+    const float climbing = walks ? ClimbingSpeed(body, velocity) : 0.0f;
     body.SetLinearVelocity(velocity + JPH::Vec3(0.0f, climbing, 0.0f) + ground);
 
     JPH::CharacterVirtual::ExtendedUpdateSettings settings;
@@ -606,12 +617,41 @@ void Physics::Impl::Walk(Entity entity, CharacterController& controller, Walker&
     settings.mStickToFloorStepDown = JPH::Vec3(0.0f, -controller.stepHeight, 0.0f);
     const JPH::Vec3 before = body.GetPosition();
     body.ExtendedUpdate(dt, system.GetGravity(), settings, trees, layers, {}, {}, memory);
-    if (stands && !jumps && !body.IsSupported()) {
+    const auto isOnGround = [&body] {
+        return body.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+    };
+    if (walks && !isOnGround()) {
         // It climbed over an edge, and must not fly on.
         body.StickToFloor(settings.mStickToFloorStepDown, trees, layers, {}, {}, memory);
     }
 
-    controller.onGround = body.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+    // Did something stop it? If that was a step, go the rest of the way over it.
+    const float wayLength = velocity.Length() * dt; // walking has no height in it
+    if (walks && wayLength > 0.0f) {
+        const JPH::Vec3 direction = velocity / velocity.Length();
+        const auto progress = [&] {
+            return JPH::Vec3(body.GetPosition() - before - ground * dt).Dot(direction) / wayLength;
+        };
+        const float done = std::clamp(progress(), 0.0f, 1.0f);
+        const float step = StepInTheWay(body, velocity, controller.stepHeight);
+        if (done < 0.95f && step > 0.0f) {
+            const JPH::Vec3 blocked = body.GetPosition();
+            const float rest = dt * (1.0f - done);
+            const auto move = [&](JPH::Vec3 speed) {
+                body.SetLinearVelocity(speed);
+                body.Update(rest, system.GetGravity(), trees, layers, {}, {}, memory);
+            };
+            move(JPH::Vec3(0.0f, (step + 0.01f) / rest, 0.0f));
+            move(velocity);
+            body.StickToFloor(settings.mStickToFloorStepDown, trees, layers, {}, {}, memory);
+            if (!isOnGround() || progress() < done + 0.01f) {
+                body.SetPosition(blocked);
+                body.RefreshContacts(trees, layers, {}, {}, memory);
+            }
+        }
+    }
+
+    controller.onGround = isOnGround();
     // Walls, ceilings and steep slopes take away speed. Nothing here adds any: being
     // lifted by a step or pushed by a door ends at once.
     const auto rest = [](float wanted, float moved) {
