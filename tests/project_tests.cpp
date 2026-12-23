@@ -505,8 +505,11 @@ TEST_CASE("you walk around a Blender room, open a door and shoot a target") {
 }
 
 TEST_CASE("the sandbox becomes a game that needs no editor") {
-    const Game game(SANDBOX, {"CMakeLists.txt", "scripts", "scenes", "models", "materials",
-                              "prefabs", "textures"});
+    const std::vector<const char*> folders = {"scripts",   "scenes",  "models",
+                                              "materials", "prefabs", "textures"};
+    std::vector<const char*> parts = folders;
+    parts.push_back("CMakeLists.txt");
+    const Game game(SANDBOX, parts);
     game.Write("notes.txt", "secret");
     std::string error;
     std::vector<std::string> warnings;
@@ -537,15 +540,22 @@ TEST_CASE("the sandbox becomes a game that needs no editor") {
     CHECK_MESSAGE(result.messages.empty(), AllText(result));
     CHECK(result.game == ExportedGame(order.folder, order.settings.name));
 
-    // It works although the project is gone, as on the computer of a friend.
+    // It works although the project is gone, as on the computer of a friend. Its build
+    // folder stays, because helpers of Visual Studio can still be busy in there.
     const fs::path hidden = game.root / "hidden";
-    fs::rename(game.folder, hidden);
+    const auto move = [&folders](const fs::path& from, const fs::path& to) {
+        fs::create_directories(to);
+        for (const char* folder : folders) {
+            fs::rename(from / folder, to / folder);
+        }
+    };
+    move(game.folder, hidden);
     const std::string program = PathText(ProgramIn(result.game));
     auto [code, text] = Run({program, "--check"});
     CHECK_MESSAGE(code == 0, text);
     CHECK_MESSAGE(text.find("7 scripts, starts with scenes/test_room.scene") != std::string::npos,
                   text);
-    fs::rename(hidden, game.folder);
+    move(hidden, game.folder);
 
     // Nobody learns from it who made it, or on which computer.
     const std::string contents = *ReadWholeFile(ProgramIn(result.game));
@@ -565,7 +575,8 @@ TEST_CASE("the sandbox becomes a game that needs no editor") {
     const HMODULE library = LoadLibraryExW(ProgramIn(result.game).c_str(), nullptr,
                                           LOAD_LIBRARY_AS_DATAFILE);
     REQUIRE(library != nullptr);
-    CHECK(FindResourceW(library, L"GLFW_ICON", RT_GROUP_ICON) != nullptr);
+    const wchar_t* icons = MAKEINTRESOURCEW(14); // RT_GROUP_ICON is not for the W functions
+    CHECK(FindResourceW(library, L"GLFW_ICON", icons) != nullptr);
     FreeLibrary(library);
 #endif
 
