@@ -19,6 +19,8 @@ using namespace engine;
 namespace {
 
 constexpr ImU32 kSelectionColor = IM_COL32(255, 150, 40, 255);
+constexpr ImU32 kSolidColor = IM_COL32(110, 230, 120, 255);
+constexpr ImU32 kTriggerColor = IM_COL32(80, 200, 255, 255);
 constexpr float kIconSize = 9.0f;
 
 // Places the largest picture with the right shape in the middle of the panel.
@@ -205,7 +207,7 @@ struct Icons {
     }
 };
 
-// Lights and cameras are invisible, so they get an icon to click on.
+// Some objects are invisible, so they get an icon to click on.
 Icons DrawIcons(Editor& editor, const SceneOverlay& overlay) {
     Icons icons;
     ImDrawList& list = *ImGui::GetWindowDrawList();
@@ -238,7 +240,98 @@ Icons DrawIcons(Editor& editor, const SceneOverlay& overlay) {
             icons.Add(entity, *at);
         }
     }
+    for (auto [entity, collider] : world.View<Collider>().each()) {
+        const auto at = collider.trigger
+                            ? overlay.ToScreen(world.WorldMatrix(entity).Point(collider.center))
+                            : std::nullopt;
+        if (at) {
+            const ImVec2 low{at->x - 6, at->y - 6};
+            const ImVec2 high{at->x + 6, at->y + 6};
+            list.AddRectFilled(low, high, kTriggerColor, 2.0f);
+            list.AddRect(low, high, outline(entity), 2.0f, 0, 1.5f);
+            icons.Add(entity, *at);
+        }
+    }
+    for (auto [entity, body] : world.View<CharacterController>().each()) {
+        const Vec3 middle = world.WorldMatrix(entity).origin + Vec3{0, body.height * 0.5f, 0};
+        if (const auto at = overlay.ToScreen(middle)) { // a small person
+            const ImVec2 low{at->x - 5, at->y - 1};
+            const ImVec2 high{at->x + 5, at->y + 9};
+            list.AddRectFilled(low, high, kSolidColor, 4.0f);
+            list.AddRect(low, high, outline(entity), 4.0f, 0, 1.5f);
+            list.AddCircleFilled({at->x, at->y - 5}, 4.0f, kSolidColor);
+            list.AddCircle({at->x, at->y - 5}, 4.0f, outline(entity), 0, 1.5f);
+            icons.Add(entity, *at);
+        }
+    }
     return icons;
+}
+
+// The same sizes as in the engine's physics/shapes.cpp.
+void DrawCollider(Editor& editor, Entity entity, const SceneOverlay& overlay) {
+    World& world = editor.world;
+    const Collider& collider = world.Get<Collider>(entity);
+    const Matrix4 placement = world.WorldMatrix(entity);
+    const ImU32 color = collider.trigger ? kTriggerColor : kSolidColor;
+    const auto& [x, y, z] = placement.axes;
+    const Vec3 center = placement.Point(collider.center);
+    const Vec3 size = collider.size;
+    switch (collider.shape) {
+    case Collider::Shape::Mesh: {
+        const auto* object = world.TryGet<MeshRenderer>(entity);
+        if (const auto box = object ? editor.renderer.MeshBounds(object->mesh) : std::nullopt) {
+            overlay.Box(placement, *box, color);
+        }
+        break;
+    }
+    case Collider::Shape::Box:
+        overlay.Box(placement, {collider.center - size * 0.5f, collider.center + size * 0.5f},
+                    color);
+        break;
+    case Collider::Shape::Sphere: {
+        const float radius = size.x * 0.5f * std::max({Length(x), Length(y), Length(z)});
+        const Vec3 a{radius, 0, 0}, b{0, radius, 0}, c{0, 0, radius};
+        overlay.Circle(center, a, b, color);
+        overlay.Circle(center, b, c, color);
+        overlay.Circle(center, c, a, color);
+        break;
+    }
+    case Collider::Shape::Capsule: {
+        const float radius = size.x * 0.5f * std::max(Length(x), Length(z));
+        overlay.Capsule(center, Normalize(x) * radius, y * (size.y * 0.5f), Normalize(z) * radius,
+                        color);
+        break;
+    }
+    }
+}
+
+bool IsInside(World& world, Entity entity, Entity parent) {
+    while (world.IsValid(entity) && entity != parent) {
+        entity = world.Parent(entity);
+    }
+    return entity == parent;
+}
+
+// Lines around what is solid, for the selected object or for all of them.
+void DrawColliders(Editor& editor, const SceneOverlay& overlay) {
+    World& world = editor.world;
+    const auto isSelected = [&](Entity entity) {
+        return world.IsValid(editor.selected) && IsInside(world, entity, editor.selected);
+    };
+    for (auto [entity, collider] : world.View<Collider>().each()) {
+        // A mesh is its own outline. The selection already has a box around it.
+        const bool hasOutline = collider.shape != Collider::Shape::Mesh;
+        if (editor.showColliders || collider.trigger || (hasOutline && isSelected(entity))) {
+            DrawCollider(editor, entity, overlay);
+        }
+    }
+    for (auto [entity, body] : world.View<CharacterController>().each()) {
+        if (editor.showColliders || isSelected(entity)) {
+            const float half = (body.crouching ? body.crouchHeight : body.height) * 0.5f;
+            overlay.Capsule(world.WorldMatrix(entity).origin + Vec3{0, half, 0},
+                            {body.radius, 0, 0}, {0, half, 0}, {0, 0, body.radius}, kSolidColor);
+        }
+    }
 }
 
 // Shows how far a light reaches and what a camera sees.
@@ -354,6 +447,7 @@ void DrawScenePanel(Editor& editor) {
     const ImVec2 end{place.corner.x + place.size.x, place.corner.y + place.size.y};
     ImGui::PushClipRect(place.corner, end, true);
     const SceneOverlay overlay(view, place.corner, place.size);
+    DrawColliders(editor, overlay);
     const Icons icons = DrawIcons(editor, overlay);
     bool onHandles = false;
     if (editor.world.IsValid(dropTarget)) {

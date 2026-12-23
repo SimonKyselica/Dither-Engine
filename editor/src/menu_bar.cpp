@@ -140,6 +140,8 @@ void DrawMenus(Editor& editor, Commands& commands) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
+        ImGui::MenuItem("Show all colliders", nullptr, &editor.showColliders);
+        ImGui::SetItemTooltip("Draws green lines around everything that is solid.");
         if (ImGui::MenuItem("Put all panels back")) {
             editor.resetLayout = true;
         }

@@ -21,11 +21,12 @@ using namespace engine;
 
 namespace {
 
-// A value that differs from the default, and from other calls, for any field.
-FieldValue UnusualValue(const Field& field, float seed) {
+// A value that differs from the default, and from other calls, for any field of an
+// object that is still new.
+FieldValue UnusualValue(const Field& field, const void* object, float seed) {
     switch (field.kind) {
     case FieldKind::Bool:
-        return false;
+        return !std::get<bool>(field.get(object));
     case FieldKind::Float:
         return seed / 3.0f;
     case FieldKind::Integer:
@@ -96,7 +97,7 @@ void CheckSameScene(World& a, World& b) {
 void FillWorld(World& world) {
     float seed = 1.0f;
     for (const Field& field : EnvironmentFields()) {
-        field.set(&world.environment, UnusualValue(field, seed++));
+        field.set(&world.environment, UnusualValue(field, &world.environment, seed++));
     }
     Entity parent = kNoEntity;
     for (const char* name : {"Škriatok", "quote \" and \\ slash", "", "line\nbreak"}) {
@@ -105,7 +106,7 @@ void FillWorld(World& world) {
         for (const ComponentType& type : ComponentTypes()) {
             void* component = type.add(world, parent);
             for (const Field& field : type.fields) {
-                field.set(component, UnusualValue(field, seed++));
+                field.set(component, UnusualValue(field, component, seed++));
             }
         }
     }

@@ -4,9 +4,32 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <utility>
 
 namespace engine {
+
+Bounds BoundsOf(const std::vector<MeshPart>& parts) {
+    std::optional<Bounds> bounds;
+    for (const MeshPart& part : parts) {
+        if (part.data.indices.empty()) {
+            continue;
+        }
+        for (const Vertex& vertex : part.data.vertices) {
+            const Vec3 p = vertex.position;
+            const auto [low, high] = bounds.value_or(Bounds{p, p});
+            bounds = {{std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)},
+                      {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)}};
+        }
+    }
+    return bounds.value_or(Bounds{});
+}
+
+Collider ColliderAround(const Bounds& bounds) {
+    return {.shape = Collider::Shape::Mesh,
+            .center = (bounds.low + bounds.high) * 0.5f,
+            .size = bounds.high - bounds.low};
+}
 
 void AddQuad(MeshData& mesh, Vec3 corner, Vec3 right, Vec3 up, int cellsX, int cellsY,
              Vec2 uvSize) {

@@ -10,6 +10,7 @@
 #include "engine/asset_library.h"
 #include "engine/game_module.h"
 #include "engine/input.h"
+#include "engine/physics.h"
 #include "engine/project.h"
 #include "engine/render_settings.h"
 #include "engine/renderer.h"
@@ -62,6 +63,7 @@ struct Editor {
     // running scripts is inside the module.
     engine::GameModule module;
     engine::Input input;
+    std::unique_ptr<engine::Physics> physics;      // only while playing
     std::unique_ptr<engine::ScriptRunner> scripts; // only while playing
     engine::Renderer renderer;
     engine::AssetLibrary library{renderer};
@@ -78,6 +80,7 @@ struct Editor {
     Tool tool = Tool::Move;
     bool localAxes = false;
     bool snap = false;
+    bool showColliders = false; // of all objects, and not only of the selected one
 
     // Panels set this when they change the world. Once the mouse button or text
     // field is released, the change becomes one step to undo.

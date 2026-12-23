@@ -2,7 +2,7 @@
 
 Written 22 December 2026.
 
-**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3, 4 and 5 are built and work on the Mac. On Windows, automatic tests check that scripts are built and run, but the editor itself still has to be tried there.
+**Status:** milestones 0, 1 and 2 are done and work on the Mac and on Windows. Milestones 3, 4, 5 and 6 are built and work on the Mac. On Windows, automatic tests check that scripts are built and run, but the editor itself still has to be tried there. Milestone 6 has not been built on Windows yet.
 
 ## Goal
 

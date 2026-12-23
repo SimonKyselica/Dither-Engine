@@ -31,6 +31,11 @@ FetchContent_Declare(tinyobjloader
     URL_HASH SHA256=0feb92b838f8ce4aa6eb0ccc32dff30cb64a891e0ec3bde837fca49c78d44334
     # Only its header is needed. A folder without a CMake file skips the rest.
     SOURCE_SUBDIR cmake)
+FetchContent_Declare(jolt
+    URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.tar.gz
+    URL_HASH SHA256=9a0a405f2375dc4bd9f72486c56e1cbc7794c6a62e42fc48fadea45dfc93dacc
+    SOURCE_SUBDIR Build
+    SYSTEM)
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.7-docking.tar.gz
     URL_HASH SHA256=2c58e28c957497eba0ed01c48a0bc5f118ec5f10a1c3721ba9436253a623bd72)
@@ -50,7 +55,23 @@ set(BUILD_SHARED_LIBS ON)
 FetchContent_MakeAvailable(raylib)
 set(BUILD_SHARED_LIBS OFF)
 
-FetchContent_MakeAvailable(entt doctest json tinyobjloader imgui rlimgui imguizmo)
+# Jolt becomes a part of the engine library. Everything it can do besides plain
+# physics is switched off: drawing, profiling, its own file format, and running on
+# the graphics card. Without AVX it also works on older PCs, and games for a PS1 look
+# have no need for the extra speed.
+foreach(option
+        INTERPROCEDURAL_OPTIMIZATION ENABLE_ALL_WARNINGS ENABLE_INSTALL ENABLE_OBJECT_STREAM
+        GENERATE_DEBUG_SYMBOLS FLOATING_POINT_EXCEPTIONS_ENABLED
+        DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE
+        USE_STATIC_MSVC_RUNTIME_LIBRARY
+        USE_AVX USE_AVX2 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD
+        JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE)
+    set(${option} OFF CACHE BOOL "" FORCE)
+endforeach()
+# Our classes that extend Jolt's need this, because the engine is built with it too.
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+
+FetchContent_MakeAvailable(entt doctest json tinyobjloader jolt imgui rlimgui imguizmo)
 
 # ImGui and its helpers are built here as one library. Only the editor uses it.
 add_library(imgui STATIC

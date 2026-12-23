@@ -39,7 +39,7 @@ void DrawDockSpace(Editor& editor) {
         const ImGuiID left =
             ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.22f, nullptr, &center);
         const ImGuiID rightBottom =
-            ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.45f, nullptr, &right);
+            ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.33f, nullptr, &right);
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Environment", rightBottom);

@@ -24,7 +24,8 @@ void AddMover(World& world) {
 
 void Play(const GameModule& module, World& world, int updates) {
     Input input;
-    ScriptRunner scripts(world, input, module.Scripts());
+    Physics physics(world);
+    ScriptRunner scripts(world, input, physics, module.Scripts());
     for (int i = 0; i < updates; ++i) {
         scripts.Update(1.0f / 60.0f);
     }

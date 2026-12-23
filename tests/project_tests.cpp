@@ -5,15 +5,23 @@
 
 #include <chrono>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "engine/files.h"
 #include "engine/game_module.h"
 #include "engine/input.h"
+#include "engine/log.h"
+#include "engine/model.h"
 #include "engine/path_text.h"
+#include "engine/physics.h"
+#include "engine/prefab.h"
 #include "engine/project.h"
 #include "engine/scene_file.h"
 #include "engine/script_runner.h"
@@ -104,6 +112,92 @@ std::string AllText(const BuildResult& result) {
     return text;
 }
 
+// The models and prefabs of the sandbox, without a graphics card.
+class SandboxFiles : public PrefabSource {
+public:
+    World* FindPrefab(AssetId id) override {
+        auto& world = prefabs_[id];
+        if (world) {
+            return world.get();
+        }
+        const std::string name = AssetName(id);
+        if (name.ends_with(".prefab")) {
+            const auto text = ReadWholeFile(fs::path(SANDBOX) / name);
+            REQUIRE_MESSAGE(text.has_value(), name);
+            auto prefab = std::make_unique<World>();
+            prefab->prefabs = this;
+            REQUIRE(PrefabFromText(*text, *prefab).Ok());
+            AssignPrefabKeys(*prefab);
+            return (prefabs_[id] = std::move(prefab)).get();
+        }
+        Model model = LoadModel(SANDBOX, name);
+        REQUIRE_MESSAGE(model.error.empty(), name, ": ", model.error);
+        AssignPrefabKeys(*model.world);
+        for (Model::Mesh& mesh : model.meshes) {
+            meshes_[mesh.id] = std::move(mesh.parts);
+        }
+        return (world = std::move(model.world)).get();
+    }
+
+    std::vector<Vec3> Triangles(AssetId mesh) const {
+        std::vector<Vec3> corners;
+        if (const auto found = meshes_.find(mesh); found != meshes_.end()) {
+            for (const MeshPart& part : found->second) {
+                for (const auto index : part.data.indices) {
+                    corners.push_back(part.data.vertices[index].position);
+                }
+            }
+        }
+        return corners;
+    }
+
+private:
+    std::map<AssetId, std::unique_ptr<World>> prefabs_;
+    std::map<AssetId, std::vector<MeshPart>> meshes_;
+};
+
+// Plays a scene and presses keys. 50 frames are one second.
+struct Playthrough {
+    explicit Playthrough(const GameModule& game) : scripts(world, input, physics, game.Scripts()) {
+        world.prefabs = &files;
+        input.actions = DefaultInputActions();
+    }
+
+    void Frames(int count) {
+        for (int i = 0; i < count; ++i) {
+            input.Update(
+                [this](ControlId id) {
+                    return held.contains(ControlNames()[static_cast<std::size_t>(id)]) ? 1.0f : 0.0f;
+                },
+                0.02f);
+            scripts.Update(0.02f);
+        }
+    }
+
+    // Lets go of everything first, so that a key counts as pressed again.
+    void Hold(std::set<std::string> controls, int count) {
+        held.clear();
+        Frames(1);
+        held = std::move(controls);
+        Frames(count);
+    }
+
+    SandboxFiles files;
+    World world;
+    Input input;
+    std::set<std::string> held;
+    Physics physics{world, [this](AssetId mesh) { return files.Triangles(mesh); }};
+    ScriptRunner scripts;
+};
+
+struct LogCatcher {
+    std::string text;
+    LogCatcher() {
+        SetLogHandler([this](LogLevel, const std::string& line) { text += line + "\n"; });
+    }
+    ~LogCatcher() { SetLogHandler(nullptr); }
+};
+
 std::vector<BuildMessage> Read(const std::vector<std::string>& lines, bool failed = true) {
     return ReadBuildOutput(lines, "/games/house", failed);
 }
@@ -138,7 +232,8 @@ TEST_CASE("you write the door from the plan, build it, and tune its speed") {
     world.Add<Scripts>(entity).list.push_back(slot);
     {
         Input input;
-        ScriptRunner scripts(world, input, module.Scripts());
+        Physics physics(world);
+        ScriptRunner scripts(world, input, physics, module.Scripts());
         scripts.Update(0.1f);
         scripts.Interact(entity, kNoEntity);
         scripts.Update(1.0f);
@@ -158,7 +253,8 @@ TEST_CASE("you write the door from the plan, build it, and tune its speed") {
     world.Get<Transform>(entity) = {};
     {
         Input input;
-        ScriptRunner scripts(world, input, module.Scripts());
+        Physics physics(world);
+        ScriptRunner scripts(world, input, physics, module.Scripts());
         scripts.Update(0.1f);
         scripts.Interact(entity, kNoEntity);
         scripts.Update(0.1f);
@@ -227,7 +323,7 @@ TEST_CASE("mistakes in the code say where they are") {
                   game.Log());
 }
 
-TEST_CASE("the scripts of the sandbox work in its scene") {
+TEST_CASE("you walk around a Blender room, open a door and shoot a target") {
     const Game game(SANDBOX);
     const BuildResult result = game.Build();
     REQUIRE_MESSAGE(result.succeeded, game.Log());
@@ -235,61 +331,120 @@ TEST_CASE("the scripts of the sandbox work in its scene") {
     GameModule module;
     std::string error;
     REQUIRE_MESSAGE(module.Load(GameLibraryOf(game.folder), error), error);
+    const LogCatcher log;
 
-    // The models are not needed for this, so they may be missing.
-    World world;
-    REQUIRE(LoadScene(fs::path(SANDBOX) / "scenes" / "test_room.scene", world).Ok());
-    world.Add<Scripts>(world.Find("Left door")).list = {{"Door", {{"openAngle", "95.0"}}}};
-    world.Add<Scripts>(world.Find("Cube")).list = {{"Spin", {}}};
-    for (const Entity entity : world.Roots()) {
-        if (const auto* scripts = world.TryGet<Scripts>(entity)) {
-            for (const ScriptSlot& slot : scripts->list) {
+    SUBCASE("in the scene of the sandbox") {
+        // You will change this scene, so this only looks whether it runs.
+        Playthrough play(module);
+        REQUIRE(LoadScene(fs::path(SANDBOX) / "scenes" / "test_room.scene", play.world).Ok());
+        for (auto [entity, scripts] : play.world.View<Scripts>().each()) {
+            for (const ScriptSlot& slot : scripts.list) {
                 CHECK_MESSAGE(module.FindScript(slot.type), slot.type);
             }
         }
+        play.Frames(100);
+        CHECK(play.input.IsMouseLocked());
     }
-    const Entity player = world.Find("Player");
-    const Entity door = world.Find("Left door");
-    const Entity cube = world.Find("Cube");
-    REQUIRE(world.IsValid(player));
 
-    Input input;
-    input.actions = DefaultInputActions();
-    std::string held;
-    const auto frames = [&](ScriptRunner& scripts, int count) {
-        for (int i = 0; i < count; ++i) {
-            input.Update(
-                [&held](ControlId id) {
-                    return ControlNames()[static_cast<std::size_t>(id)] == held ? 1.0f : 0.0f;
-                },
-                0.02f);
-            scripts.Update(0.02f);
-        }
-    };
-    {
-        ScriptRunner scripts(world, input, module.Scripts());
-        frames(scripts, 1);
-        CHECK(input.IsMouseLocked());
-        CHECK(world.Get<Transform>(cube).rotation.y > 0.0f);
+    SUBCASE("in a level with the same models") {
+        Playthrough play(module);
+        World& world = play.world;
+        AddPrefab(world, Asset("models/hall.glb"));
+        const Entity door = AddPrefab(world, Asset("models/door.glb"));
+        world.Get<Transform>(door).position = {-1.5f, 0, -6};
+        world.Add<Scripts>(door).list = {{"Door", {{"openAngle", "95.0"}}}};
+        const Entity balcony = AddPrefab(world, Asset("models/balcony.glb"));
+        world.Get<Transform>(balcony).position = {5.1f, 0, -0.75f};
+        const Entity corridor = AddPrefab(world, Asset("models/corridor.glb"));
+        world.Get<Transform>(corridor).position = {0, 0, -9};
+        const Entity target = AddPrefab(world, Asset("models/target.glb"));
+        world.Get<Transform>(target).position = {-0.75f, 0, -11};
+        world.Add<Scripts>(target).list = {{"Target", {}}};
+        const Entity lamp = world.CreateEntity("Lamp");
+        world.Add(lamp, Light{.intensity = 2.0f});
+        const Entity sensor = world.CreateEntity("Sensor");
+        world.Get<Transform>(sensor).position = {0, 1.5f, -8};
+        world.Add(sensor, Collider{.shape = Collider::Shape::Box, .size = {3, 3, 2}, .trigger = true});
+        world.Add<Scripts>(sensor).list = {{"MotionSensor", {{"lamp", "\"Lamp\""}}}};
 
-        Transform& place = world.Get<Transform>(player);
-        place = {.position = {-0.75f, 1.65f, -2.0f}};
-        held = "W";
-        frames(scripts, 40); // walks 2 units towards the door
-        CHECK(place.position.z == doctest::Approx(-4.0f));
-        CHECK(place.position.y == 1.65f);
-        held = "E";
-        frames(scripts, 60);
+        const Entity player = world.CreateEntity("Player");
+        world.Add<CharacterController>(player);
+        world.Add<Scripts>(player).list = {{"Player", {}}};
+        const Entity eyes = world.CreateEntity("Eyes", player);
+        world.Get<Transform>(eyes).position.y = 1.65f;
+        world.Add<Camera>(eyes);
+        world.Add<Scripts>(eyes).list = {{"Gun", {}}};
+        const auto place = [&]() -> Transform& { return world.Get<Transform>(player); };
+        const auto start = [&](Vec3 position, float turn) {
+            place() = {.position = position, .rotation = {0, turn, 0}};
+            play.Hold({}, 5);
+        };
+
+        // Walls stop you, and you slide along them.
+        start({0, 0, 4}, 180.0f);
+        CHECK(place().position.y == doctest::Approx(0.0f).epsilon(0.05));
+        play.Hold({"W"}, 100);
+        CHECK(place().position.z == doctest::Approx(5.7f).epsilon(0.01));
+        play.Hold({"W", "D"}, 50); // to the right, which is -X now
+        CHECK(place().position.x < -1.0f);
+
+        // Up the stairs, which have five steps.
+        start({5.1f, 0, 3.2f}, 0.0f);
+        play.Hold({"W"}, 75);
+        CHECK(place().position.y == doctest::Approx(1.5f).epsilon(0.05));
+        CHECK(place().position.z == doctest::Approx(-0.55f).epsilon(0.1));
+
+        // Below the balcony there is only room to crouch, and none to stand up.
+        start({3.4f, 0, -0.75f}, -90.0f);
+        play.Hold({"W"}, 50);
+        CHECK(place().position.x < 4.0f);
+        play.Hold({"W", "Left control"}, 80);
+        CHECK(place().position.x > 4.6f);
+        CHECK(world.WorldMatrix(eyes).origin.y < 1.0f);
+        play.Hold({}, 50);
+        CHECK(world.Get<CharacterController>(player).crouching);
+        play.Hold({"S"}, 120);
+        CHECK_FALSE(world.Get<CharacterController>(player).crouching);
+        CHECK(world.WorldMatrix(eyes).origin.y == doctest::Approx(1.65f).epsilon(0.02));
+
+        // A jump.
+        play.Hold({"Space"}, 15);
+        CHECK(place().position.y > 0.5f);
+        play.Hold({}, 60);
+        CHECK(place().position.y == doctest::Approx(0.0f).epsilon(0.05));
+
+        // The door is in the way until it is opened. You must look at it.
+        start({-0.75f, 0, -4.5f}, 180.0f);
+        play.Hold({"E"}, 60);
+        CHECK(world.Get<Transform>(door).rotation.y == 0.0f);
+        start({-0.75f, 0, -4.5f}, 0.0f);
+        play.Hold({"W"}, 60);
+        CHECK(place().position.z > -5.7f);
+        play.Hold({"E"}, 60);
         CHECK(world.Get<Transform>(door).rotation.y == 95.0f);
-        held = "";
-        frames(scripts, 1);
-        held = "E";
-        frames(scripts, 60);
-        CHECK(world.Get<Transform>(door).rotation.y == 0.0f); // closed again
-        held = "Mouse X"; // to the right
-        frames(scripts, 10);
-        CHECK(place.rotation.y < 0.0f);
+
+        // The lamp goes on when you walk through.
+        CHECK(world.Get<Light>(lamp).intensity == 0.0f);
+        play.Hold({"W"}, 60);
+        CHECK(place().position.z < -7.0f);
+        CHECK(world.Get<Light>(lamp).intensity == 2.0f);
+
+        // The target falls when it is hit, and stands up again.
+        const auto lean = [&] { return world.Get<Transform>(target).rotation.x; };
+        CHECK(lean() == 0.0f);
+        play.Hold({"Left mouse button"}, 30);
+        CHECK(lean() == doctest::Approx(-85.0f));
+        play.Hold({}, 220);
+        CHECK(lean() == 0.0f);
+        place().rotation.y = 90.0f; // away from it
+        play.Hold({"Left mouse button"}, 30);
+        CHECK(lean() == 0.0f);
+
+        const float before = place().rotation.y;
+        play.Hold({"Mouse X"}, 10); // to the right
+        CHECK(place().rotation.y < before);
     }
+    CHECK_MESSAGE(log.text.empty(), log.text); // no script was stopped
     module.Unload();
 }
 

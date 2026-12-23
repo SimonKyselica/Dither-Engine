@@ -19,6 +19,7 @@ add_executable(engine_tests
     image_tests.cpp
     import_tests.cpp
     input_tests.cpp
+    physics_tests.cpp
     prefab_tests.cpp
     scene_file_tests.cpp
     scene_math_tests.cpp

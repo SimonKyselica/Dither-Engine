@@ -16,6 +16,7 @@
 #include "assets.h"
 #include "fields.h"
 #include "file_view.h"
+#include "objects.h"
 #include "projects.h"
 
 using namespace engine;
@@ -24,6 +25,11 @@ namespace {
 
 // Some buttons replace the object that is being drawn, so they wait until the end.
 using Later = std::function<void()>;
+
+bool HasMesh(Editor& editor, Entity entity) {
+    const auto* object = editor.world.TryGet<MeshRenderer>(entity);
+    return object && editor.renderer.MeshBounds(object->mesh).has_value();
+}
 
 void DrawAddComponent(Editor& editor) {
     if (ImGui::Button("Add component")) {
@@ -34,6 +40,14 @@ void DrawAddComponent(Editor& editor) {
             if (!type.find(editor.world, editor.selected) &&
                 ImGui::MenuItem(Label(type.name).c_str())) {
                 type.add(editor.world, editor.selected);
+                if (type.name == "Collider") {
+                    if (HasMesh(editor, editor.selected)) {
+                        FitCollider(editor, editor.selected);
+                    } else {
+                        // There is nothing that it could follow.
+                        editor.world.Get<Collider>(editor.selected).shape = Collider::Shape::Box;
+                    }
+                }
                 editor.edited = true;
             }
         }
@@ -103,6 +117,21 @@ void DrawMaterialButton(Editor& editor, const MeshRenderer& object, Later& later
         later = [&editor] { NewMaterialFor(editor, editor.selected); };
     }
     ImGui::SetItemTooltip("A material can be glass, glow, or be seen from both sides.");
+}
+
+void DrawColliderButton(Editor& editor, Entity entity) {
+    const bool hasMesh = HasMesh(editor, entity);
+    if (editor.world.Get<Collider>(entity).shape == Collider::Shape::Mesh) {
+        if (!hasMesh) {
+            ImGui::TextWrapped("This object has no mesh to follow. Choose another shape.");
+        }
+    } else if (hasMesh) {
+        if (ImGui::Button("Fit to the mesh")) {
+            FitCollider(editor, entity);
+            editor.edited = true;
+        }
+        ImGui::SetItemTooltip("Makes the collider as large as the visible object.");
+    }
 }
 
 void DrawScripts(Editor& editor, const std::optional<Original>& original, Later& later) {
@@ -176,6 +205,8 @@ void DrawObject(Editor& editor, Later& later) {
             editor.edited |= DrawFields(editor, type.fields, component, originalComponent);
             if (type.name == "MeshRenderer") {
                 DrawMaterialButton(editor, world.Get<MeshRenderer>(selected), later);
+            } else if (type.name == "Collider") {
+                DrawColliderButton(editor, selected);
             }
         }
         ImGui::PopID();

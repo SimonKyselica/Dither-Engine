@@ -217,7 +217,12 @@ void StartPlaying(Editor& editor) {
     editor.panelToFront = "Game";
     editor.input.Reset();
     editor.input.actions = editor.project.input;
+    editor.physics = std::make_unique<engine::Physics>(editor.world, [&editor](engine::AssetId id) {
+        editor.library.Load(id);
+        return editor.renderer.Triangles(id);
+    });
     editor.scripts = std::make_unique<engine::ScriptRunner>(editor.world, editor.input,
+                                                            *editor.physics,
                                                             editor.module.Scripts());
 }
 
@@ -226,6 +231,7 @@ void StopPlaying(Editor& editor) {
         return;
     }
     editor.scripts.reset();
+    editor.physics.reset();
     editor.playing = false;
     editor.edited = false;
     editor.panelToFront = "Scene";

@@ -9,6 +9,8 @@
 
 #include "imgui.h"
 
+#include "engine/camera_view.h"
+#include "engine/mesh.h"
 #include "engine/prefab.h"
 
 using namespace engine;
@@ -29,6 +31,8 @@ constexpr Recipe kRecipes[] = {
     {NewObject::PointLight, "Point light", ""},
     {NewObject::DirectionalLight, "Directional light", ""},
     {NewObject::Camera, "Camera", ""},
+    {NewObject::Character, "Character", ""},
+    {NewObject::Trigger, "Trigger", ""},
 };
 
 // Adds a number if a neighbour already has this name: "Crate", "Crate 2", ...
@@ -117,6 +121,17 @@ void CreateObject(Editor& editor, NewObject kind, Entity parent) {
     const Entity entity = world.CreateEntity(name, parent);
     if (*recipe.mesh != '\0') {
         world.Add(entity, MeshRenderer{.mesh = Asset(recipe.mesh)});
+        world.Add(entity, Collider{});
+        FitCollider(editor, entity);
+    }
+    if (kind == NewObject::Cube) {
+        world.Get<Collider>(entity).shape = Collider::Shape::Box;
+    } else if (kind == NewObject::Sphere) {
+        world.Get<Collider>(entity).shape = Collider::Shape::Sphere;
+    } else if (kind == NewObject::Floor) {
+        // Fast things cannot fall through something that is as thick as this.
+        world.Get<Collider>(entity) = {
+            .shape = Collider::Shape::Box, .center = {0, -0.25f, 0}, .size = {10, 0.5f, 10}};
     }
     if (kind == NewObject::PointLight) {
         world.Add<Light>(entity);
@@ -133,6 +148,18 @@ void CreateObject(Editor& editor, NewObject kind, Entity parent) {
             transform.position = view.position;
             transform.rotation = {view.pitch, view.yaw, 0.0f};
         }
+    } else if (kind == NewObject::Character) {
+        if (FindCamera(world) != kNoEntity) {
+            editor.message = "The game uses the first Camera in the Hierarchy. Delete the old one.";
+        }
+        world.Add<CharacterController>(entity);
+        const Entity eyes = world.CreateEntity("Eyes", entity);
+        world.Get<Transform>(eyes).position.y = 1.65f;
+        world.Add<engine::Camera>(eyes);
+    } else if (kind == NewObject::Trigger) {
+        world.Add(entity,
+                  Collider{.shape = Collider::Shape::Box, .size = {2, 2, 2}, .trigger = true});
+        transform.position.y += 1.0f; // stands on the floor
     }
     world.Get<Transform>(entity) = transform;
 
@@ -175,6 +202,24 @@ void SetMaterialOf(Editor& editor, Entity entity, AssetId material) {
         editor.edited = true;
     } else {
         editor.message = "This object has no surface. Drop the file on one of its parts.";
+    }
+}
+
+void FitCollider(Editor& editor, Entity entity) {
+    auto* collider = editor.world.TryGet<Collider>(entity);
+    const auto* object = editor.world.TryGet<MeshRenderer>(entity);
+    const auto bounds = object ? editor.renderer.MeshBounds(object->mesh) : std::nullopt;
+    if (!collider || !bounds) {
+        return;
+    }
+    const Collider around = ColliderAround(*bounds);
+    collider->center = around.center;
+    collider->size = around.size;
+    // These are as wide as their X.
+    if (collider->shape == Collider::Shape::Sphere) {
+        collider->size.x = std::max({around.size.x, around.size.y, around.size.z});
+    } else if (collider->shape == Collider::Shape::Capsule) {
+        collider->size.x = std::max(around.size.x, around.size.z);
     }
 }
 
@@ -238,7 +283,7 @@ void LookAtSelected(Editor& editor) {
 void DrawCreateMenu(Editor& editor, Entity parent) {
     for (const Recipe& recipe : kRecipes) {
         if (recipe.kind == NewObject::Cube || recipe.kind == NewObject::PointLight ||
-            recipe.kind == NewObject::Camera) {
+            recipe.kind == NewObject::Camera || recipe.kind == NewObject::Trigger) {
             ImGui::Separator();
         }
         if (ImGui::MenuItem(recipe.name)) {

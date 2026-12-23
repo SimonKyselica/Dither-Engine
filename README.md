@@ -13,7 +13,7 @@ ctest --preset mac
 ./build/mac/bin/Debug/editor
 ```
 
-The first command downloads about 60 MB of libraries. You only need it again when CMake files change.
+The first command downloads about 80 MB of libraries. You only need it again when CMake files change.
 
 ## Build and run on Windows
 
@@ -83,6 +83,21 @@ A prefab is an object saved in a file of its own, to use it many times. Drag an 
 
 Models work in the same way, except that only Blender can change their file.
 
+## Make things solid
+
+These components are in **Add component**, and their numbers are in the Inspector:
+
+| Component | What it does |
+|---|---|
+| Collider | Makes an object solid. *Mesh* is exactly the visible shape. *Box*, *Sphere* and *Capsule* are simpler, and **Fit to the mesh** gives them the right size |
+| Rigid body | Lets an object with a Collider fall and be pushed |
+| Character controller | Lets a person or a monster walk: it stops at walls, climbs stairs, jumps and crouches |
+
+- Models from Blender are solid from the start, and so are the shapes in the **Create** menu. To change that for a whole model, select its file and turn off **Solid**.
+- A Collider with **Trigger** turned on stops nothing. It tells your scripts who goes in and out. **Create > Trigger** makes one.
+- **Create > Character** makes somebody who can walk, with a Camera as eyes. The object's position is between the feet. It needs a script that says where to go, such as the sandbox's `Player.cpp`.
+- **View > Show all colliders** draws lines around everything solid. Triggers always have blue lines.
+
 ## Write gameplay in C++
 
 A script is a C++ class that belongs to an object, like a MonoBehaviour in Unity.
@@ -114,17 +129,32 @@ The last line makes the class known to the editor. Every variable in it appears 
 |---|---|
 | `OnStart()`, `OnUpdate(dt)` | Called once at the start, and then every frame |
 | `OnInteract(player)` | Called when another script calls `Interact` on this object |
+| `OnDamage(amount, attacker)` | Called when another script calls `Damage` on this object |
+| `OnTriggerEnter(other)`, `OnTriggerExit(other)` | Called when somebody goes into a trigger, and out again |
 | `transform()` | Position, rotation and scale of the object |
 | `TryGet<Light>()` | Another component of the object, or `nullptr` |
 | `world().Find("Lamp")` | Another object by its name |
 | `FindScript<Door>(entity)` | The script of another object, or `nullptr` |
 | `input().Held("Run")` | Whether a key is down. `Pressed` and `Released` are true for one frame |
 | `input().Value("Move right")` | A number, from keys as well as from a gamepad stick |
+| `physics().Raycast(from, direction, distance)` | The first solid thing on a line, for looking and shooting |
+| `physics().Push(entity, strength)` | Gives a Rigid body a push |
+| `TryGet<CharacterController>()->velocity` | Set X and Z in every frame to walk, and Y to jump |
 | `Log("text")` | Writes to the Console |
 
 While playing, the Inspector shows the values of the running script, and you can change them. Stop brings the old ones back, so note down the ones you like.
 
-`projects/sandbox/scripts` has four short examples. Press Play in the sandbox, walk with W, A, S and D, look with the mouse, and open the doors with E. Esc gives the mouse back to the editor. There are no collisions yet, so you can walk through walls.
+`projects/sandbox/scripts` has seven short examples. Press Play in the sandbox and try them:
+
+| Key | What it does |
+|---|---|
+| W, A, S, D and the mouse | Walk and look around |
+| Left shift | Run |
+| Space | Jump |
+| Left Ctrl | Crouch, for example to get below the balcony |
+| E | Open and close a door |
+| Left mouse button | Shoot at targets and crates |
+| Esc | Gives the mouse back to the editor |
 
 If a script fails with a C++ exception, only that script stops. A worse mistake, such as using a `nullptr`, closes the whole editor. The next time you open the project, it offers to bring back the unsaved changes of the scene.
 
@@ -146,7 +176,7 @@ Every computer builds the code of a project for itself, into the project's `buil
 
 | Folder | What is in it |
 |---|---|
-| `engine` | The shared library with the world, scene files, model import, renderer, scripts and input |
+| `engine` | The shared library with the world, scene files, model import, renderer, physics, scripts and input |
 | `editor` | The editor program |
 | `projects/sandbox` | A tiny sample game with its scene, scripts, models and pictures |
 | `templates/new_project` | What a new project begins with |

@@ -398,6 +398,115 @@ TEST_CASE("lights and cameras can be clicked although they are invisible") {
     CHECK(user.NameOfSelected() == "Camera");
 }
 
+TEST_CASE("new shapes are solid, and fall in Play with a Rigid body") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    using Shape = engine::Collider::Shape;
+    user.Menu("Create", "Floor");
+    const auto& floor = world.Get<engine::Collider>(editor.selected);
+    CHECK(floor.shape == Shape::Box);
+    CHECK(floor.center.y + floor.size.y / 2 == 0.0f); // its top is what you see
+    user.Menu("Create", "Sphere");
+    CHECK(world.Get<engine::Collider>(editor.selected).shape == Shape::Sphere);
+    CHECK(world.Get<engine::Collider>(editor.selected).size.x == doctest::Approx(1.0f).epsilon(0.02));
+    user.Menu("Create", "Cube");
+    CHECK(world.Get<engine::Collider>(editor.selected).shape == Shape::Box);
+    CHECK(world.Get<engine::Collider>(editor.selected).size.y == doctest::Approx(1.0f));
+    user.TransformOf("Sphere").position = {4, 0.5f, 0};
+    user.TransformOf("Cube").position = {0, 3, 0};
+
+    user.Click("Add component", "Inspector");
+    user.Click("Rigid body");
+    const std::string before = user.Scene();
+    user.Press(kCtrl | ImGuiKey_P);
+    REQUIRE(editor.playing);
+    user.Frames(100);
+    CHECK(user.TransformOf("Cube").position.y == doctest::Approx(0.5f).epsilon(0.05));
+    CHECK(user.TransformOf("Sphere").position.y == 0.5f); // solid, but nothing moves it
+    user.Press(kCtrl | ImGuiKey_P);
+    CHECK(user.Scene() == before);
+}
+
+TEST_CASE("a Collider fits around the mesh of its object") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    using Shape = engine::Collider::Shape;
+    const Entity plate = world.CreateEntity("Plate");
+    world.Add(plate, engine::MeshRenderer{.mesh = engine::Asset("basic/plane")});
+    world.CreateEntity("Nothing");
+    editor.selected = plate;
+    user.Frames(2);
+    user.Click("Add component", "Inspector");
+    user.Click("Collider");
+    auto& collider = world.Get<engine::Collider>(plate);
+    CHECK(collider.shape == Shape::Mesh);
+    CHECK(collider.size.x == doctest::Approx(10.0f));
+    CHECK_FALSE(user.Find("Size", "Inspector").has_value()); // the mesh decides
+    CHECK_FALSE(user.Find("Fit to the mesh", "Inspector").has_value());
+
+    collider = {.shape = Shape::Capsule, .center = {1, 2, 3}, .trigger = true};
+    editor.edited = true; // as if you had typed this
+    user.Frames(2);
+    user.Click("Fit to the mesh", "Inspector");
+    CHECK(collider.shape == Shape::Capsule);
+    CHECK(collider.trigger);
+    CHECK(collider.center.y == 0.0f);
+    CHECK(collider.size.x == doctest::Approx(10.0f));
+    user.Press(kCtrl | ImGuiKey_Z);
+    CHECK(world.Get<engine::Collider>(world.Find("Plate")).center.x == 1.0f);
+
+    editor.selected = world.Find("Nothing");
+    user.Frames(2);
+    user.Click("Add component", "Inspector");
+    user.Click("Collider");
+    CHECK(world.Get<engine::Collider>(editor.selected).shape == Shape::Box);
+}
+
+TEST_CASE("triggers and characters can be made and clicked, and colliders be seen") {
+    User user;
+    Editor& editor = user.editor;
+    engine::World& world = editor.world;
+    editor.camera.SetView({.position = {0, 1, 9}});
+    world.DestroyEntity(world.Find("Camera"));
+    user.Menu("Create", "Trigger");
+    CHECK(world.Get<engine::Collider>(editor.selected).trigger);
+    user.TransformOf("Trigger").position = {-2, 1, 0};
+    user.Menu("Create", "Character");
+    CHECK(user.NameOfSelected() == "Character");
+    CHECK(world.TryGet<engine::CharacterController>(editor.selected) != nullptr);
+    user.TransformOf("Character").position = {2, 0, 0};
+    CHECK(engine::FindCamera(world) == world.Find("Eyes"));
+    CHECK(world.WorldMatrix(world.Find("Eyes")).origin.y == doctest::Approx(1.65f));
+
+    editor.selected = kNoEntity;
+    user.Frames(2);
+    user.ClickAt(user.InScene({-2, 1, 0}));
+    CHECK(user.NameOfSelected() == "Trigger");
+    user.ClickAt(user.InScene({2, 0.9f, 0}));
+    CHECK(user.NameOfSelected() == "Character");
+
+    // Every shape, and also behind the camera.
+    CreateObject(editor, NewObject::Cylinder);
+    CreateObject(editor, NewObject::Sphere);
+    const Entity capsule = world.CreateEntity("Capsule");
+    world.Add(capsule, engine::Collider{.shape = engine::Collider::Shape::Capsule,
+                                        .size = {1, 2, 1}});
+    world.Get<engine::Transform>(capsule).position = {0, 1, 9};
+    const auto lines = [&] {
+        user.Frames(2);
+        return ImGui::FindWindowByName("Scene")->DrawList->VtxBuffer.Size;
+    };
+    editor.selected = kNoEntity;
+    const int few = lines();
+    user.Menu("View", "Show all colliders");
+    CHECK(editor.showColliders);
+    CHECK(lines() > few + 100);
+    user.Menu("View", "Show all colliders");
+    CHECK(lines() == few);
+}
+
 TEST_CASE("the Hierarchy moves, copies and deletes objects") {
     User user;
     Editor& editor = user.editor;
@@ -900,6 +1009,16 @@ TEST_CASE("import settings change the model in the scene") {
     CHECK(user.TransformOf("Wall").position.y == doctest::Approx(2.0f));
     user.Press(kCtrl | ImGuiKey_Y);
     CHECK(user.TransformOf("Wall").position.y == doctest::Approx(2.0f * changed));
+
+    // Walls are solid unless you say otherwise.
+    const auto wallIsSolid = [&] {
+        return editor.world.TryGet<engine::Collider>(editor.world.Find("Wall")) != nullptr;
+    };
+    CHECK(wallIsSolid());
+    user.Click("Solid", "Inspector");
+    CHECK_FALSE(wallIsSolid());
+    user.Click("Solid", "Inspector");
+    CHECK(wallIsSolid());
 }
 
 TEST_CASE("files from anywhere can be dropped on the window") {

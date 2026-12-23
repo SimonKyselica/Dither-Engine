@@ -5,6 +5,7 @@
 
 #include "engine/api.h"
 #include "engine/asset_id.h"
+#include "engine/components.h"
 #include "engine/math.h"
 #include "engine/matrix.h"
 
@@ -28,6 +29,19 @@ struct MeshPart {
     MeshData data;
     AssetId material = AssetId::None;
 };
+
+// A box around a mesh, before it is moved, turned or scaled.
+struct Bounds {
+    Vec3 low;
+    Vec3 high;
+};
+
+// The parts must have at least one corner together.
+ENGINE_API Bounds BoundsOf(const std::vector<MeshPart>& parts);
+
+// A Collider that follows the mesh, and that fits around it if you choose another
+// shape later.
+ENGINE_API Collider ColliderAround(const Bounds& bounds);
 
 // Adds a flat rectangle. `corner` is its bottom left when you look at the front,
 // and `right` and `up` are its full edges. The texture repeats uvSize times.

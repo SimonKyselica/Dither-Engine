@@ -46,7 +46,7 @@
       },
       "scripts": {
         "Door": {
-          "openAngle": -95.0
+          "openAngle": -85.0
         }
       }
     },
@@ -177,6 +177,27 @@
           "scripts": {
             "Flicker": {}
           }
+        },
+        {
+          "name": "Motion sensor",
+          "components": {
+            "Transform": {
+              "position": [0.0, 1.5, -5.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "Collider": {
+              "shape": "Box",
+              "center": [0.0, 0.0, 0.0],
+              "size": [3.0, 3.0, 7.0],
+              "trigger": true
+            }
+          },
+          "scripts": {
+            "MotionSensor": {
+              "lamp": "Green lamp"
+            }
+          }
         }
       ]
     },
@@ -198,6 +219,9 @@
               "position": [-4.9, 0.5, -1.2],
               "rotation": [0.0, 12.0, 0.0],
               "scale": [1.0, 1.0, 1.0]
+            },
+            "RigidBody": {
+              "mass": 12.0
             }
           }
         },
@@ -209,6 +233,9 @@
               "position": [-5.0, 0.5, 0.2],
               "rotation": [0.0, -6.0, 0.0],
               "scale": [1.0, 1.0, 1.0]
+            },
+            "RigidBody": {
+              "mass": 12.0
             }
           }
         },
@@ -220,6 +247,9 @@
               "position": [-4.9, 1.5, -0.6],
               "rotation": [0.0, 28.0, 0.0],
               "scale": [1.0, 1.0, 1.0]
+            },
+            "RigidBody": {
+              "mass": 12.0
             }
           }
         },
@@ -231,7 +261,89 @@
               "position": [2.6, 0.4, -5.1],
               "rotation": [0.0, 20.0, 0.0],
               "scale": [0.8, 0.8, 0.8]
+            },
+            "RigidBody": {
+              "mass": 12.0
             }
+          }
+        },
+        {
+          "name": "Small crate",
+          "prefab": "models/crate.glb",
+          "components": {
+            "Transform": {
+              "position": [5.1, 0.2, -1.6],
+              "rotation": [0.0, 30.0, 0.0],
+              "scale": [0.4, 0.4, 0.4]
+            },
+            "RigidBody": {
+              "mass": 3.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balcony",
+      "prefab": "models/balcony.glb",
+      "components": {
+        "Transform": {
+          "position": [5.1, 0.0, -0.75],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "name": "Targets",
+      "components": {
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "children": [
+        {
+          "name": "Target 1",
+          "prefab": "models/target.glb",
+          "components": {
+            "Transform": {
+              "position": [-4.1, 0.0, 1.6],
+              "rotation": [0.0, 90.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "scripts": {
+            "Target": {}
+          }
+        },
+        {
+          "name": "Target 2",
+          "prefab": "models/target.glb",
+          "components": {
+            "Transform": {
+              "position": [-4.1, 0.0, 5.2],
+              "rotation": [0.0, 90.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "scripts": {
+            "Target": {}
+          }
+        },
+        {
+          "name": "Target 3",
+          "prefab": "models/target.glb",
+          "components": {
+            "Transform": {
+              "position": [0.0, 0.0, -20.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            }
+          },
+          "scripts": {
+            "Target": {}
           }
         }
       ]
@@ -270,17 +382,63 @@
       "name": "Player",
       "components": {
         "Transform": {
-          "position": [2.2, 1.65, 4.8],
+          "position": [2.2, 0.0, 4.8],
           "rotation": [0.0, 16.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
-        "Camera": {
-          "fieldOfView": 60.0
+        "CharacterController": {
+          "height": 1.8,
+          "crouchHeight": 1.0,
+          "radius": 0.3,
+          "stepHeight": 0.35,
+          "steepestSlope": 50.0
         }
       },
       "scripts": {
         "Player": {}
-      }
+      },
+      "children": [
+        {
+          "name": "Eyes",
+          "components": {
+            "Transform": {
+              "position": [0.0, 1.65, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": [1.0, 1.0, 1.0]
+            },
+            "Light": {
+              "type": "Point",
+              "color": [1.0, 0.85, 0.6],
+              "intensity": 0.0,
+              "range": 9.0
+            },
+            "Camera": {
+              "fieldOfView": 60.0
+            }
+          },
+          "scripts": {
+            "Gun": {}
+          },
+          "children": [
+            {
+              "name": "Crosshair",
+              "components": {
+                "Transform": {
+                  "position": [0.0, 0.0, -0.2],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "scale": [0.002, 0.002, 0.002]
+                },
+                "MeshRenderer": {
+                  "mesh": "basic/cube",
+                  "material": "",
+                  "tint": [1.0, 1.0, 1.0],
+                  "lit": false
+                }
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

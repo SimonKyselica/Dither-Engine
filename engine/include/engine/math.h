@@ -7,6 +7,15 @@ namespace engine {
 inline constexpr float kPi = 3.14159265358979f;
 inline constexpr float kDegreesToRadians = kPi / 180.0f;
 
+// Goes from one number towards another, but not further than `step`. Call it every
+// frame with speed * dt for a smooth change.
+constexpr float MoveTowards(float from, float to, float step) {
+    if (to > from) {
+        return to - from <= step ? to : from + step;
+    }
+    return from - to <= step ? to : from - step;
+}
+
 struct Vec2 {
     float x = 0.0f;
     float y = 0.0f;
@@ -22,6 +31,7 @@ struct Vec3 {
 
 constexpr Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 constexpr Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+constexpr Vec3 operator-(Vec3 v) { return {-v.x, -v.y, -v.z}; }
 constexpr Vec3 operator*(Vec3 v, float s) { return {v.x * s, v.y * s, v.z * s}; }
 constexpr Vec3& operator+=(Vec3& a, Vec3 b) { return a = a + b; }
 

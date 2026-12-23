@@ -46,6 +46,9 @@ struct Field {
     float minimum = 0.0f;    // no limits when minimum and maximum are equal
     float maximum = 0.0f;
     std::string oldName; // still understood in older files
+    // Whether the field does anything at the moment. Empty means always. The
+    // Inspector hides it otherwise.
+    std::function<bool(const void* object)> isUsed;
 };
 
 struct ComponentType {

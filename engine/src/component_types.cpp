@@ -17,6 +17,7 @@ struct FieldOptions {
     float maximum = 0.0f;
     std::vector<std::string> choices;
     std::string oldName;
+    std::function<bool(const void*)> isUsed;
 };
 
 // Describes one field. `member` is a pointer to member, such as &Light::range:
@@ -42,6 +43,7 @@ Field Describe(std::string name, FieldKind kind, Member Object::*member,
         .minimum = options.minimum,
         .maximum = options.maximum,
         .oldName = std::move(options.oldName),
+        .isUsed = std::move(options.isUsed),
     };
 }
 
@@ -85,7 +87,12 @@ std::vector<ComponentType> DescribeAll() {
             Describe("intensity", FieldKind::Float, &Light::intensity,
                      {.dragSpeed = 0.02f, .minimum = 0.0f, .maximum = 100.0f}),
             Describe("range", FieldKind::Float, &Light::range,
-                     {.minimum = 0.01f, .maximum = 1000.0f}),
+                     {.minimum = 0.01f,
+                      .maximum = 1000.0f,
+                      .isUsed =
+                          [](const void* light) {
+                              return static_cast<const Light*>(light)->type == Light::Type::Point;
+                          }}),
         }));
 
     types.push_back(DescribeComponent<Camera>(
@@ -93,6 +100,41 @@ std::vector<ComponentType> DescribeAll() {
                       Describe("fieldOfView", FieldKind::Float, &Camera::fieldOfView,
                                {.dragSpeed = 0.2f, .minimum = 10.0f, .maximum = 150.0f}),
                   }));
+
+    const auto hasOwnSize = [](const void* collider) {
+        return static_cast<const Collider*>(collider)->shape != Collider::Shape::Mesh;
+    };
+    types.push_back(DescribeComponent<Collider>(
+        "Collider",
+        {
+            // Same order as the enum.
+            Describe("shape", FieldKind::Choice, &Collider::shape,
+                     {.choices = {"Mesh", "Box", "Sphere", "Capsule"}}),
+            Describe("center", FieldKind::Vector, &Collider::center, {.isUsed = hasOwnSize}),
+            Describe("size", FieldKind::Vector, &Collider::size, {.isUsed = hasOwnSize}),
+            Describe("trigger", FieldKind::Bool, &Collider::trigger),
+        }));
+
+    types.push_back(DescribeComponent<RigidBody>(
+        "RigidBody", {
+                         Describe("mass", FieldKind::Float, &RigidBody::mass,
+                                  {.dragSpeed = 0.1f, .minimum = 0.01f, .maximum = 10000.0f}),
+                     }));
+
+    types.push_back(DescribeComponent<CharacterController>(
+        "CharacterController",
+        {
+            Describe("height", FieldKind::Float, &CharacterController::height,
+                     {.dragSpeed = 0.01f, .minimum = 0.1f, .maximum = 100.0f}),
+            Describe("crouchHeight", FieldKind::Float, &CharacterController::crouchHeight,
+                     {.dragSpeed = 0.01f, .minimum = 0.1f, .maximum = 100.0f}),
+            Describe("radius", FieldKind::Float, &CharacterController::radius,
+                     {.dragSpeed = 0.01f, .minimum = 0.05f, .maximum = 50.0f}),
+            Describe("stepHeight", FieldKind::Float, &CharacterController::stepHeight,
+                     {.dragSpeed = 0.01f, .minimum = 0.0f, .maximum = 50.0f}),
+            Describe("steepestSlope", FieldKind::Float, &CharacterController::steepestSlope,
+                     {.dragSpeed = 0.2f, .minimum = 0.0f, .maximum = 89.0f}),
+        }));
     return types;
 }
 
@@ -143,6 +185,7 @@ const std::vector<Field>& ModelSettingsFields() {
                  {.dragSpeed = 0.01f, .minimum = 0.0001f, .maximum = 10000.0f}),
         Describe("longestEdge", FieldKind::Float, &ModelSettings::longestEdge,
                  {.minimum = 0.0f, .maximum = 1000.0f}),
+        Describe("solid", FieldKind::Bool, &ModelSettings::solid),
     };
     return fields;
 }

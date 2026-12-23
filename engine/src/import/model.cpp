@@ -184,8 +184,11 @@ Model LoadModel(const fs::path& project, const std::string& name, const ModelSet
     const Entity top = world.CreateEntity(PathText(file.file.stem()));
     const auto addMesh = [&](Entity entity, int mesh) {
         if (mesh >= 0 && !model.meshes[static_cast<std::size_t>(mesh)].parts.empty()) {
-            world.Add(entity,
-                      MeshRenderer{.mesh = model.meshes[static_cast<std::size_t>(mesh)].id});
+            const Model::Mesh& shape = model.meshes[static_cast<std::size_t>(mesh)];
+            world.Add(entity, MeshRenderer{.mesh = shape.id});
+            if (settings.solid) {
+                world.Add(entity, ColliderAround(BoundsOf(shape.parts)));
+            }
         }
     };
     if (single) {

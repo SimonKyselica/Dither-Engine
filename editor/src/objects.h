@@ -5,7 +5,7 @@
 #include "editor.h"
 
 enum class NewObject {
-    Empty, Cube, Sphere, Cylinder, Floor, PointLight, DirectionalLight, Camera
+    Empty, Cube, Sphere, Cylinder, Floor, PointLight, DirectionalLight, Camera, Character, Trigger
 };
 
 // Adds an object and selects it. Without a parent, it appears in front of the
@@ -19,6 +19,9 @@ void AddToScene(Editor& editor, engine::AssetId file, engine::Entity parent = en
 
 // Gives an object a material or a picture.
 void SetMaterialOf(Editor& editor, engine::Entity entity, engine::AssetId material);
+
+// Gives the object's Collider the size of its mesh. The shape stays as it is.
+void FitCollider(Editor& editor, engine::Entity entity);
 
 // A click on one part of a model selects the whole model first. The next click
 // selects the part.

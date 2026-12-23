@@ -16,6 +16,8 @@ add_library(engine SHARED
     src/log.cpp
     src/matrix.cpp
     src/mesh.cpp
+    src/physics/physics.cpp
+    src/physics/shapes.cpp
     src/prefab.cpp
     src/project.cpp
     src/render/renderer.cpp
@@ -31,5 +33,5 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 target_include_directories(engine SYSTEM PRIVATE
     ${raylib_SOURCE_DIR}/src ${tinyobjloader_SOURCE_DIR})
 target_compile_definitions(engine PRIVATE ENGINE_BUILDING)
-target_link_libraries(engine PUBLIC EnTT::EnTT PRIVATE raylib nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
+target_link_libraries(engine PUBLIC EnTT::EnTT PRIVATE raylib Jolt nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
 engine_configure_target(engine)

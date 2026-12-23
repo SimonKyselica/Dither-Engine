@@ -10,6 +10,7 @@
 
 #include "engine/input.h"
 #include "engine/log.h"
+#include "engine/physics.h"
 #include "engine/prefab.h"
 #include "engine/script_runner.h"
 #include "engine/script_type.h"
@@ -46,12 +47,22 @@ public:
     // Called when another script calls Interact on this entity.
     virtual void OnInteract(Entity /*player*/) {}
 
+    // Called when another script calls Damage on this entity.
+    virtual void OnDamage(float /*amount*/, Entity /*attacker*/) {}
+
+    // Called when a character or rigid body goes into a trigger, and when it leaves.
+    // Both sides are told: the scripts of the trigger, and those of the visitor. A
+    // visitor that was destroyed inside leaves too, so check world().IsValid(other).
+    virtual void OnTriggerEnter(Entity /*other*/) {}
+    virtual void OnTriggerExit(Entity /*other*/) {}
+
 protected:
     Script() = default;
 
     Entity entity() const { return entity_; }
     World& world() const { return *world_; }
     Input& input() const { return *input_; }
+    Physics& physics() const { return *physics_; }
     Transform& transform() const { return world_->Get<Transform>(entity_); }
 
     // A component of this entity, or nullptr: TryGet<Light>()
@@ -76,10 +87,14 @@ protected:
     // parent is asked, so it does not matter which part of a door you look at.
     void Interact(Entity target) const { runner_->Interact(target, entity_); }
 
+    // Calls OnDamage in the same way, for shots, bites, traps and so on.
+    void Damage(Entity target, float amount) const { runner_->Damage(target, amount, entity_); }
+
 private:
     friend class ScriptRunner;
     World* world_ = nullptr;
     Input* input_ = nullptr;
+    Physics* physics_ = nullptr;
     ScriptRunner* runner_ = nullptr;
     Entity entity_ = kNoEntity;
 };

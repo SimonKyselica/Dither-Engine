@@ -1,5 +1,6 @@
 #include "scene_overlay.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace engine;
@@ -70,10 +71,30 @@ void SceneOverlay::Box(const Matrix4& placement, const Bounds& bounds, ImU32 col
 }
 
 void SceneOverlay::Circle(Vec3 center, Vec3 arm1, Vec3 arm2, ImU32 color) const {
-    constexpr int kParts = 32;
+    Arc(center, arm1, arm2, 1.0f, color);
+}
+
+void SceneOverlay::Capsule(Vec3 center, Vec3 right, Vec3 up, Vec3 back, ImU32 color) const {
+    const float radius = Length(right);
+    const Vec3 end = Normalize(up) * radius;
+    const Vec3 straight = Normalize(up) * std::max(Length(up) - radius, 0.0f);
+    const Vec3 top = center + straight;
+    const Vec3 bottom = center - straight;
+    Circle(top, right, back, color);
+    Circle(bottom, right, back, color);
+    for (const Vec3 side : {right, back}) {
+        Arc(top, side, end, 0.5f, color);
+        Arc(bottom, side, -end, 0.5f, color);
+        Line(top + side, bottom + side, color);
+        Line(top - side, bottom - side, color);
+    }
+}
+
+void SceneOverlay::Arc(Vec3 center, Vec3 arm1, Vec3 arm2, float turns, ImU32 color) const {
+    const int parts = static_cast<int>(32.0f * turns);
     Vec3 previous = center + arm1;
-    for (int i = 1; i <= kParts; ++i) {
-        const float angle = 2.0f * kPi * static_cast<float>(i) / kParts;
+    for (int i = 1; i <= parts; ++i) {
+        const float angle = 2.0f * kPi * static_cast<float>(i) / 32.0f;
         const Vec3 next = center + arm1 * std::cos(angle) + arm2 * std::sin(angle);
         Line(previous, next, color);
         previous = next;

@@ -45,12 +45,6 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// A box around a mesh, before it is moved, turned or scaled.
-struct Bounds {
-    Vec3 low;
-    Vec3 high;
-};
-
 // Something found by Renderer::Pick.
 struct PickedObject {
     Entity entity = kNoEntity; // kNoEntity when there was nothing
@@ -106,6 +100,10 @@ public:
 
     // Returns nothing for a mesh that is not loaded.
     ENGINE_API std::optional<Bounds> MeshBounds(AssetId id) const;
+
+    // The three corners of every triangle, one after the other. Empty for a mesh that
+    // is not loaded. Physics uses this.
+    ENGINE_API std::vector<Vec3> Triangles(AssetId id) const;
 
     // The display size is used only when lowResolution is off.
     ENGINE_API RenderStats Render(World& world, const CameraView& camera,

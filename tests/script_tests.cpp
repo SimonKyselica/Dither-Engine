@@ -162,7 +162,8 @@ TEST_CASE("the door from the plan opens at the speed from the Inspector") {
     AddScript(world, door, "Door", {{"speed", "45.0"}});
     const Entity handle = world.CreateEntity("Handle", door);
     Input input;
-    ScriptRunner scripts(world, input, Types());
+    Physics physics(world);
+    ScriptRunner scripts(world, input, physics, Types());
 
     scripts.Update(1.0f);
     CHECK(world.Get<Transform>(door).rotation.y == 0.0f);
@@ -243,7 +244,8 @@ TEST_CASE("scripts start once, in the order of the Hierarchy") {
     events.clear();
     Input input;
     {
-        ScriptRunner scripts(world, input, Types());
+        Physics physics(world);
+        ScriptRunner scripts(world, input, physics, Types());
         scripts.Update(0.1f);
         CHECK(events == std::vector<std::string>{"start a", "start b", "start c", "update a",
                                                  "update b", "update c"});
@@ -277,7 +279,8 @@ TEST_CASE("scripts can add and destroy entities while they run") {
     AddScript(world, world.CreateEntity("Other"), "Recorder", {{"label", "\"other\""}});
     events.clear();
     Input input;
-    ScriptRunner scripts(world, input, Types());
+    Physics physics(world);
+    ScriptRunner scripts(world, input, physics, Types());
     scripts.Update(0.1f);
     CHECK(world.Find("Spawner") == kNoEntity);
     CHECK(events == std::vector<std::string>{"start other", "update other"});
@@ -294,9 +297,78 @@ TEST_CASE("scripts find each other and interact") {
     const Entity door = world.CreateEntity("Door"); // starts after the finder
     AddScript(world, door, "Door");
     Input input;
-    ScriptRunner scripts(world, input, Types());
+    Physics physics(world);
+    ScriptRunner scripts(world, input, physics, Types());
     scripts.Update(0.05f);
     CHECK(world.Get<Transform>(door).rotation.y == doctest::Approx(50.0f));
+}
+
+class Listener : public Script {
+public:
+    void OnDamage(float amount, Entity attacker) override {
+        events.push_back("damage " + std::to_string(static_cast<int>(amount)) + " from " +
+                         world().Get<Name>(attacker).value);
+    }
+    void OnTriggerEnter(Entity other) override { Tell(" enters ", other); }
+    void OnTriggerExit(Entity other) override { Tell(" leaves ", other); }
+
+private:
+    void Tell(const std::string& what, Entity other) {
+        events.push_back(world().Get<Name>(entity()).value + ": " +
+                         (world().IsValid(other) ? world().Get<Name>(other).value : "?") + what);
+    }
+};
+REGISTER_SCRIPT(Listener);
+
+class Shooter : public Script {
+public:
+    void OnStart() override {
+        const RayHit hit = physics().Raycast(transform().position, {0, 0, -1}, 10.0f, entity());
+        Damage(hit.entity, 3.0f);
+    }
+};
+REGISTER_SCRIPT(Shooter);
+
+TEST_CASE("scripts shoot, and hear about damage and triggers") {
+    World world;
+    const Entity shooter = world.CreateEntity("Shooter");
+    world.Add(shooter, Collider{.shape = Collider::Shape::Box});
+    AddScript(world, shooter, "Shooter");
+    // The script is on the parent, and the shot hits a part of it.
+    const Entity target = world.CreateEntity("Target");
+    AddScript(world, target, "Listener");
+    const Entity part = world.CreateEntity("Part", target);
+    world.Get<Transform>(part).position = {0, 0, -5};
+    world.Add(part, Collider{.shape = Collider::Shape::Box});
+
+    const Entity zone = world.CreateEntity("Zone");
+    world.Get<Transform>(zone).position = {20, 0, 0};
+    world.Add(zone, Collider{.shape = Collider::Shape::Box, .size = {4, 4, 4}, .trigger = true});
+    AddScript(world, zone, "Listener");
+    const Entity visitor = world.CreateEntity("Visitor");
+    world.Get<Transform>(visitor).position = {20, 0, 0};
+    world.Add<CharacterController>(visitor);
+    AddScript(world, visitor, "Listener");
+
+    events.clear();
+    Input input;
+    Physics physics(world);
+    ScriptRunner scripts(world, input, physics, Types());
+    scripts.Update(0.01f);
+    CHECK(events == std::vector<std::string>{"damage 3 from Shooter", "Zone: Visitor enters ",
+                                             "Visitor: Zone enters "});
+    events.clear();
+    world.Get<Transform>(visitor).position = {40, 0, 0};
+    scripts.Update(0.01f);
+    CHECK(events ==
+          std::vector<std::string>{"Zone: Visitor leaves ", "Visitor: Zone leaves "});
+
+    world.Get<Transform>(visitor).position = {20, 0, 0};
+    scripts.Update(0.01f);
+    events.clear();
+    world.DestroyEntity(visitor);
+    scripts.Update(0.01f);
+    CHECK(events == std::vector<std::string>{"Zone: ? leaves "});
 }
 
 TEST_CASE("a mistake in a script stops only that script") {
@@ -309,7 +381,8 @@ TEST_CASE("a mistake in a script stops only that script") {
     events.clear();
     const LogCatcher log;
     Input input;
-    ScriptRunner scripts(world, input, Types());
+    Physics physics(world);
+    ScriptRunner scripts(world, input, physics, Types());
     scripts.Update(0.1f);
     scripts.Update(0.1f);
     CHECK(events == std::vector<std::string>{"start fine", "broken", "update fine", "update fine"});

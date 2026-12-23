@@ -228,6 +228,26 @@ TEST_CASE("the size setting changes the whole model") {
     CheckNear((low + high) * 0.5f, {2.2165f, 0.5f, -0.125f});
 }
 
+TEST_CASE("every object with a shape is solid, unless you turn it off") {
+    for (const bool solid : {true, false}) {
+        Model model = LoadModel(kAssets, "room.glb", {.solid = solid});
+        World& world = *model.world;
+        int objects = 0;
+        for (auto [entity, object] : world.View<MeshRenderer>().each()) {
+            ++objects;
+            const Collider* collider = world.TryGet<Collider>(entity);
+            REQUIRE((collider != nullptr) == solid);
+            if (collider) {
+                CHECK(collider->shape == Collider::Shape::Mesh);
+                CHECK(Length(collider->size) > 0.1f); // ready for another shape
+                CHECK_FALSE(collider->trigger);
+            }
+        }
+        CHECK(objects > 2);
+        CHECK(world.View<Collider>().size() == (solid ? static_cast<std::size_t>(objects) : 0));
+    }
+}
+
 TEST_CASE("objects that share a shape in Blender share it here") {
     Model model = LoadModel(kAssets, "room.glb");
     CHECK(MeshOf(model, "Handle").id == MeshOf(model, "Twin").id);

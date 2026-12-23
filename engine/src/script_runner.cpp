@@ -9,8 +9,9 @@
 
 namespace engine {
 
-ScriptRunner::ScriptRunner(World& world, Input& input, const std::vector<ScriptType>& types)
-    : world_(world), input_(input), types_(types) {}
+ScriptRunner::ScriptRunner(World& world, Input& input, Physics& physics,
+                           const std::vector<ScriptType>& types)
+    : world_(world), input_(input), physics_(physics), types_(types) {}
 
 ScriptRunner::~ScriptRunner() {
     // In this order, because a destructor of a script can still ask for others.
@@ -40,8 +41,26 @@ void ScriptRunner::Call(Running& running, Function function) {
     LogError(name + "the script " + running.type + " was stopped by an error: " + problem);
 }
 
+template <typename Function>
+void ScriptRunner::CallAll(Entity entity, Function function) {
+    if (const auto found = byEntity_.find(entity); found != byEntity_.end()) {
+        for (Running* running : std::vector<Running*>(found->second)) {
+            Call(*running, function);
+        }
+    }
+}
+
 void ScriptRunner::Update(float dt) {
     StartNew();
+    for (const auto& [trigger, other, entered] : physics_.Update(dt)) {
+        const auto tell = [this, entered = entered](Entity listener, Entity who) {
+            CallAll(listener, [&](Script& script) {
+                entered ? script.OnTriggerEnter(who) : script.OnTriggerExit(who);
+            });
+        };
+        tell(trigger, other);
+        tell(other, trigger);
+    }
     // Scripts may add and destroy entities in here. New scripts wait for the next
     // frame, so the list stays the same.
     for (const auto& running : running_) {
@@ -50,17 +69,23 @@ void ScriptRunner::Update(float dt) {
     RemoveOld();
 }
 
-void ScriptRunner::Interact(Entity target, Entity player) {
-    while (world_.IsValid(target)) {
-        const auto found = byEntity_.find(target);
-        if (found != byEntity_.end()) {
-            for (Running* running : std::vector<Running*>(found->second)) {
-                Call(*running, [player](Script& script) { script.OnInteract(player); });
-            }
-            return;
+Entity ScriptRunner::NearestWithScript(Entity entity) const {
+    while (world_.IsValid(entity)) {
+        if (byEntity_.contains(entity)) {
+            return entity;
         }
-        target = world_.Parent(target);
+        entity = world_.Parent(entity);
     }
+    return kNoEntity;
+}
+
+void ScriptRunner::Interact(Entity target, Entity player) {
+    CallAll(NearestWithScript(target), [player](Script& script) { script.OnInteract(player); });
+}
+
+void ScriptRunner::Damage(Entity target, float amount, Entity attacker) {
+    CallAll(NearestWithScript(target),
+            [amount, attacker](Script& script) { script.OnDamage(amount, attacker); });
 }
 
 Script* ScriptRunner::Find(Entity entity, std::string_view type) const {
@@ -130,6 +155,7 @@ void ScriptRunner::CollectNew(const std::vector<Entity>& entities, std::vector<R
                     Script& script = *running->script;
                     script.world_ = &world_;
                     script.input_ = &input_;
+                    script.physics_ = &physics_;
                     script.runner_ = this;
                     script.entity_ = entity;
                     for (const std::string& problem : ApplySavedValues(*type, slot, script)) {

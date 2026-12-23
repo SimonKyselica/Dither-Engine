@@ -151,6 +151,9 @@ bool DrawFields(Editor& editor, const std::vector<Field>& fields, void* object,
     bool anyChanged = false;
     ImGui::PushItemWidth(-110.0f); // leaves room for the labels
     for (const Field& field : fields) {
+        if (field.isUsed && !field.isUsed(object)) {
+            continue;
+        }
         FieldValue value = field.get(object);
         const bool differs = original && value != field.get(original);
         if (differs) {

@@ -20,6 +20,8 @@ struct ModelSettings {
     // Cuts large triangles into smaller ones. 0 leaves the model as it is.
     // See SplitLongEdges.
     float longestEdge = 1.5f;
+    // Gives every object a Collider, so that you can walk on it and not through it.
+    bool solid = true;
 };
 
 // Everything found in a model file. Its parts are named after the file, such as

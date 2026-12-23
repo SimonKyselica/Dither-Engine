@@ -32,6 +32,7 @@ void ReloadWithScene(Editor& editor, const std::function<void()>& reload) {
         // Objects of a running game must not be replaced. They show new shapes and
         // pictures at once, and everything else follows after Stop.
         reload();
+        editor.physics->ReloadMeshes();
         return;
     }
     const PlaceInTree place = FindPlace(editor.world, editor.selected);

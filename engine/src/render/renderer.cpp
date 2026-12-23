@@ -162,18 +162,6 @@ float HitMesh(const Mesh& mesh, Vec3 origin, Vec3 direction, bool twoSided) {
     return nearest;
 }
 
-// Adds the size of a loaded mesh to a box, or starts a new box.
-void MeasurePart(const MeshData& data, bool first, Bounds& bounds) {
-    Vec3 low = first ? data.vertices[0].position : bounds.low;
-    Vec3 high = first ? data.vertices[0].position : bounds.high;
-    for (const Vertex& vertex : data.vertices) {
-        const Vec3 p = vertex.position;
-        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
-        high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
-    }
-    bounds = {low, high};
-}
-
 Mesh UploadPart(const MeshData& data) {
     const std::size_t vertexCount = data.vertices.size();
     Mesh mesh{};
@@ -342,7 +330,6 @@ bool Renderer::SetMesh(AssetId id, const std::vector<MeshPart>& parts) {
             return false;
         }
         if (count > 0 && !part.data.indices.empty()) {
-            MeasurePart(part.data, !slot.loaded, slot.bounds);
             slot.loaded = true;
         }
     }
@@ -351,6 +338,7 @@ bool Renderer::SetMesh(AssetId id, const std::vector<MeshPart>& parts) {
         return false;
     }
 
+    slot.bounds = BoundsOf(parts);
     slot.center = (slot.bounds.low + slot.bounds.high) * 0.5f;
     for (const MeshPart& part : parts) {
         if (part.data.vertices.empty() || part.data.indices.empty()) {
@@ -436,6 +424,19 @@ Renderer::TextureInfo Renderer::FindTexture(AssetId id, const RenderSettings& se
 std::optional<Bounds> Renderer::MeshBounds(AssetId id) const {
     const MeshSlot* slot = FindSlot(impl_->meshes, id);
     return slot ? std::optional(slot->bounds) : std::nullopt;
+}
+
+std::vector<Vec3> Renderer::Triangles(AssetId id) const {
+    std::vector<Vec3> corners;
+    if (const MeshSlot* slot = FindSlot(impl_->meshes, id)) {
+        for (const LoadedPart& part : slot->parts) {
+            for (int i = 0; i < part.mesh.triangleCount * 3; ++i) {
+                const float* p = &part.mesh.vertices[part.mesh.indices[i] * 3];
+                corners.push_back({p[0], p[1], p[2]});
+            }
+        }
+    }
+    return corners;
 }
 
 Material Renderer::Impl::MaterialFor(AssetId chosen, AssetId own) {
